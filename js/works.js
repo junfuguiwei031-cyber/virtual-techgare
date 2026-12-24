@@ -1,0 +1,293 @@
+import * as THREE from 'three';
+import { loadModel } from './room.js';
+
+// 作品の展示。本の乗った棚の上に作品を並べ、押すと回して見られる。本を押すと資料の入口が開く。
+// 並べる作品と本のリンク先は works.json に書く
+const NEAR = 3.4, LOAD = 5.5;                 // この距離（m）で、ボタンを出す・作品を読み込む
+const LIMIT = 512 * 1024;                     // 1作品の大きさの上限（0.5MB）
+const TOP = 1.212, FRONT = 0.05;              // 棚の上の高さと、奥行きの中での位置（m）
+const SPOTS = [0.69, 0.5, 0.31, 0.12];        // 作品を置く場所。左から順（m）
+const BOOKS = { x: 0.04, y: 1.35, z: -0.4, w: 0.2, h: 0.3, d: 0.78 };
+const TALL = 0.2, WIDE = 0.15;                // 棚に置くときの、高さと幅の上限（m）
+
+const PAGE = `
+<div class="works-stage"><canvas tabindex="0" aria-label="作品の3Dモデル。ドラッグか左右の矢印キーで回せます"></canvas><p class="works-wait" aria-live="polite"></p>
+<div class="works-zoom"><button type="button" data-zoom="0.8" aria-label="近づける">＋</button><button type="button" data-zoom="1.25" aria-label="遠ざける">−</button></div></div>
+<div class="works-text"><p class="works-tag"></p><h2 id="works-title"></h2><p class="works-maker"></p><p class="works-summary"></p><p class="works-detail"></p>
+<a class="works-link" target="_blank" rel="noopener noreferrer"></a>
+<div class="works-row"><button type="button" class="works-prev">前の作品</button><span class="works-count"></span><button type="button" class="works-next">次の作品</button></div></div>
+<button type="button" class="works-close">とじる</button>`;
+
+const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+function readLink(v) {
+  try { const u = new URL(v); return u.protocol === 'https:' && u.hostname === 'drive.google.com' ? u.href : ''; } catch { return ''; }
+}
+
+export class Works {
+  constructor({ furniture, sign, canvas, camera, calm, ready, pause, redraw }) {
+    Object.assign(this, { furniture, sign, canvas, camera, calm, ready, pause, redraw });
+    this.list = [];
+    this.books = {};
+    this.models = new Map();
+    this.queue = Promise.resolve();
+    this.hits = [];
+    this.close = false;
+  }
+
+  async open(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+    const data = await res.json();
+    this.shelf = [...this.furniture.values()].find(f => f.userData.object === data.shelf);
+    if (!this.shelf) throw new Error(`棚が見つかりません: ${data.shelf}`);
+    this.list = (data.works || []).map(w => ({
+      title: text(w.title, 30), maker: text(w.maker, 30), status: text(w.status, 12), summary: text(w.summary, 40), detail: text(w.detail, 200), model: text(w.model, 120)
+    })).filter(w => w.title && /^works\/[\w-]+\.glb$/.test(w.model));
+    this.books = { title: text(data.books?.title, 30), body: text(data.books?.body, 200), link: readLink(data.books?.link) };
+    this.furnish();
+    this.makeBar();
+    this.makeDialog();
+    this.listen();
+  }
+
+  // 台と、押せる範囲を棚に取り付ける。棚を動かすと一緒に動く
+  furnish() {
+    this.stand = new THREE.Group();
+    const count = Math.min(this.list.length, innerWidth <= 640 ? 3 : SPOTS.length);   // スマホでは3つまで並べる
+    const base = new THREE.BoxGeometry(0.16, 0.014, 0.16), wood = new THREE.MeshBasicMaterial({ color: 0xa8661a });
+    const zone = (x, y, z, w, h, d, index) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d));
+      m.position.set(x, y, z);
+      m.visible = false;                         // 見えないが、押したかどうかの判定に使う
+      m.userData.index = index;
+      this.stand.add(m);
+      this.hits.push(m);
+    };
+    this.spots = SPOTS.slice(0, count).map((z, i) => {
+      const spot = new THREE.Group();
+      spot.position.set(FRONT, TOP, z);
+      spot.rotation.y = Math.PI / 2;
+      const plate = new THREE.Mesh(base, wood);
+      plate.position.y = 0.007;
+      spot.add(plate);
+      this.stand.add(spot);
+      zone(FRONT, TOP + 0.13, z, 0.2, 0.28, 0.188, i);
+      return spot;
+    });
+    zone(BOOKS.x, BOOKS.y, BOOKS.z, BOOKS.w, BOOKS.h, BOOKS.d, 'books');
+    if (count) this.stand.add(...this.lights());
+    this.shelf.add(this.stand);
+  }
+
+  // 部屋は光の計算をしない材質なので、この明かりは作品だけを照らす
+  lights() {
+    const sun = new THREE.DirectionalLight(0xffffff, 2);
+    sun.position.set(2, 3, 1.5);
+    return [new THREE.HemisphereLight(0xffffff, 0xb5a994, 2.2), sun, sun.target];
+  }
+
+  makeBar() {
+    this.bar = document.createElement('div');
+    this.bar.id = 'works-bar';
+    this.bar.setAttribute('role', 'group');
+    this.bar.setAttribute('aria-label', '作品の展示');
+    const add = (label, act) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.onclick = act;
+      this.bar.append(b);
+    };
+    if (this.list.length) add('作品を見る', () => this.show(0));
+    add('本を開く', () => this.show('books'));
+    this.bar.hidden = true;
+    document.body.append(this.bar);
+  }
+
+  makeDialog() {
+    const box = this.box = document.createElement('dialog');
+    box.id = 'works';
+    box.setAttribute('aria-labelledby', 'works-title');
+    box.innerHTML = PAGE;
+    document.body.append(box);
+    const $ = this.$ = name => box.querySelector(`.works-${name}`);
+    $('close').onclick = () => box.close();
+    $('prev').onclick = () => this.show((this.index + this.list.length - 1) % this.list.length);
+    $('next').onclick = () => this.show((this.index + 1) % this.list.length);
+    box.addEventListener('click', e => { if (e.target === box) box.close(); });
+    box.addEventListener('close', () => { cancelAnimationFrame(this.frame); this.frame = 0; });
+    // 開いているあいだ、部屋を歩く操作にキーを渡さない
+    box.addEventListener('keydown', e => {
+      e.stopPropagation();
+      const turn = { ArrowLeft: -0.25, ArrowRight: 0.25 }[e.key];
+      if (!turn || this.index === 'books') return;
+      e.preventDefault();
+      this.turn(turn, 0);
+    });
+    const view = $('stage').querySelector('canvas');
+    let from = null;
+    view.addEventListener('pointerdown', e => { from = [e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
+    view.addEventListener('pointermove', e => {
+      if (!from) return;
+      this.turn((e.clientX - from[0]) * 0.01, (e.clientY - from[1]) * 0.008);
+      from = [e.clientX, e.clientY];
+    });
+    for (const name of ['pointerup', 'pointercancel']) view.addEventListener(name, () => { from = null; });
+    view.addEventListener('wheel', e => { e.preventDefault(); this.zoom(e.deltaY > 0 ? 1.08 : 0.92); }, { passive: false });
+    for (const b of box.querySelectorAll('[data-zoom]')) b.onclick = () => this.zoom(+b.dataset.zoom);
+    addEventListener('resize', () => { if (box.open) this.paint(); });
+  }
+
+  // 見回すドラッグと区別し、ほとんど動かさずに押したときだけ開く
+  listen() {
+    let down = null;
+    this.canvas.addEventListener('pointerdown', e => { down = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() }; });
+    this.canvas.addEventListener('pointerup', e => {
+      const d = down;
+      down = null;
+      if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || performance.now() - d.at > 500) return;
+      const hit = this.pick(e);
+      if (hit !== null) this.show(hit);
+    });
+    this.canvas.addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse' && !e.buttons) this.canvas.style.cursor = this.close && this.pick(e) !== null ? 'pointer' : '';
+    });
+  }
+
+  pick(e) {
+    if (!this.close || !this.ready() || !this.shelf.visible) return null;
+    const r = this.canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), this.camera);
+    const hit = ray.intersectObjects(this.hits, false)[0];
+    if (!hit) return null;
+    // 手前の家具に隠れているときは押せない
+    const front = ray.intersectObjects([...this.furniture.values()].filter(f => f.visible && f !== this.shelf), false)[0];
+    return front && front.distance < hit.distance ? null : hit.object.userData.index;
+  }
+
+  // 棚の近くにいるかを調べる。view は「視点を選ぶ」で見ている場所
+  near(eye, view) {
+    if (!this.shelf || !this.bar) return;
+    const dx = this.shelf.position.x - eye.x, dz = this.shelf.position.z - eye.z, d = Math.hypot(dx, dz);
+    const facing = (-Math.sin(eye.yaw) * dx - Math.cos(eye.yaw) * dz) / (d || 1);
+    const here = view ? this.furniture.get(view)?.userData.object === this.sign : d < NEAR && facing > 0.6;
+    this.close = this.shelf.visible && here;
+    this.bar.hidden = !this.close;
+    if (!this.close) this.canvas.style.cursor = '';
+    if (this.shelf.visible && (here || d < LOAD) && !this.filled) this.fill();
+  }
+
+  fill() {
+    this.filled = true;
+    this.spots.forEach((spot, i) => this.model(i).then(m => {
+      const item = m.clone(), size = m.userData.size;
+      item.scale.setScalar(Math.min(TALL / size.y, WIDE / Math.max(size.x, size.z)));
+      item.position.y = 0.014;
+      spot.add(item);
+      this.redraw();
+    }).catch(error => console.warn('works', error)));
+  }
+
+  // 1つずつ順に読み、一度読んだものは使い回す。底の中心を原点にそろえる
+  model(i) {
+    if (this.models.has(i)) return this.models.get(i);
+    const job = this.queue.then(async () => {
+      const raw = await loadModel(this.list[i].model, size => { if (size > LIMIT) throw new Error(`${this.list[i].model}: 0.5MBを超えています`); });
+      const b = new THREE.Box3().setFromObject(raw), c = b.getCenter(new THREE.Vector3()), whole = new THREE.Group();
+      if (b.isEmpty()) throw new Error(`${this.list[i].model}: 形がありません`);
+      raw.position.sub(new THREE.Vector3(c.x, b.min.y, c.z));
+      whole.add(raw);
+      whole.userData.size = b.getSize(new THREE.Vector3());
+      return whole;
+    });
+    this.queue = job.catch(() => {});
+    this.models.set(i, job);
+    return job;
+  }
+
+  show(index) {
+    const $ = this.$, books = index === 'books', w = books ? this.books : this.list[index];
+    this.index = index;
+    this.pause();
+    this.box.classList.toggle('books', books);
+    $('tag').textContent = books ? '本棚' : w.status;
+    this.box.querySelector('h2').textContent = w.title;
+    $('maker').textContent = !books && w.maker ? `作った人：${w.maker}` : '';
+    $('summary').textContent = books ? w.body : w.summary;
+    $('detail').textContent = books ? '' : w.detail;
+    const link = $('link'), on = books && !!w.link;
+    link.hidden = !books;
+    link.textContent = on ? 'Google Driveを開く' : 'リンクは準備中です';
+    link.toggleAttribute('data-off', !on);
+    if (on) link.href = w.link; else link.removeAttribute('href');
+    $('row').hidden = books || this.list.length < 2;
+    $('count').textContent = books ? '' : `${index + 1} / ${this.list.length}`;
+    if (!this.box.open) this.box.showModal();
+    if (books) { cancelAnimationFrame(this.frame); this.frame = 0; } else this.stage(index);
+  }
+
+  async stage(index) {
+    if (!this.viewer) {
+      const renderer = new THREE.WebGLRenderer({ canvas: this.$('stage').querySelector('canvas'), antialias: true, alpha: true });
+      const scene = new THREE.Scene(), pivot = new THREE.Group();
+      scene.add(pivot, ...this.lights());
+      this.viewer = { renderer, scene, pivot, camera: new THREE.PerspectiveCamera(32, 1, 0.01, 50) };
+    }
+    const v = this.viewer;
+    v.pivot.clear();
+    Object.assign(v, { yaw: -0.5, pitch: 0.25, far: 1, spin: !this.calm.matches });
+    this.$('wait').textContent = '読み込んでいます';
+    this.paint();
+    try {
+      const m = await this.model(index);
+      if (this.index !== index) return;
+      const item = m.clone(), size = m.userData.size, s = 1 / size.length();
+      item.scale.setScalar(s);
+      item.position.y = -size.y * s / 2;
+      v.pivot.add(item);
+      this.$('wait').textContent = '';
+      this.play();
+    } catch (error) {
+      console.warn('works', error);
+      if (this.index === index) this.$('wait').textContent = '3Dモデルを読み込めませんでした';
+    }
+  }
+
+  // さわるまでは、ゆっくり回して見せる
+  play() {
+    cancelAnimationFrame(this.frame);
+    let last = performance.now();
+    const step = now => {
+      const v = this.viewer;
+      this.frame = 0;
+      if (!this.box.open || this.index === 'books') return;
+      if (v.spin) v.yaw += Math.min(0.1, (now - last) / 1000) * 0.5;
+      last = now;
+      this.paint();
+      if (v.spin) this.frame = requestAnimationFrame(step);
+    };
+    this.frame = requestAnimationFrame(step);
+  }
+
+  turn(x, y) {
+    const v = this.viewer;
+    v.spin = false;
+    v.yaw += x;
+    v.pitch = Math.max(-0.6, Math.min(1.3, v.pitch + y));
+    this.paint();
+  }
+
+  zoom(k) { this.viewer.far = Math.max(0.5, Math.min(1.6, this.viewer.far * k)); this.paint(); }
+
+  paint() {
+    const v = this.viewer, c = v?.renderer.domElement;
+    if (!v || !c.clientWidth) return;
+    v.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    v.renderer.setSize(c.clientWidth, c.clientHeight, false);
+    v.camera.aspect = c.clientWidth / c.clientHeight;
+    v.camera.position.z = 2.1 * v.far / Math.min(1, v.camera.aspect);
+    v.camera.updateProjectionMatrix();
+    v.pivot.rotation.set(v.pitch, v.yaw, 0);
+    v.renderer.render(v.scene, v.camera);
+  }
+}

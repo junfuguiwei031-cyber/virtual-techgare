@@ -16,13 +16,14 @@ const fit = (g, text, size, max, weight = 900) => {
 };
 
 // 情報を置く場所の「仮の目印」。中身の機能ができたら、ここを差し替える
-export function makeSign({ name, size: [w, h], color }) {
+export function makeSign({ name, size: [w, h], color, note }) {
   const face = textPlane(w, h, (g, W, H) => {
     g.fillStyle = '#fffdf8'; g.fillRect(0, 0, W, H);
     g.fillStyle = color; g.fillRect(0, 0, W, H * 0.42);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = '#fff'; fit(g, name, H * 0.24, W * 0.86); g.fillText(name, W / 2, H * 0.215);
-    g.fillStyle = '#5d564b'; fit(g, '準備中', H * 0.13, W * 0.8, 700); g.fillText('準備中', W / 2, H * 0.7);
+    // note があれば、手前の物に隠れない高さに案内を書く。なければ「準備中」
+    g.fillStyle = '#5d564b'; fit(g, note || '準備中', H * (note ? 0.065 : 0.13), W * 0.8, 700); g.fillText(note || '準備中', W / 2, H * (note ? 0.475 : 0.7));
   }, 360);
   const side = new THREE.MeshBasicMaterial({ color: 0x4a443b });
   const geometry = new THREE.BoxGeometry(w, h, 0.05).translate(0, 1.5, 0);

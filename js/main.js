@@ -7,6 +7,7 @@ import { Tour } from './tour.js';
 import { Sway } from './sway.js';
 import { Details } from './details.js';
 import { streak } from './streak.js';
+import { Works } from './works.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
 
 const $ = id => document.getElementById(id);
@@ -59,6 +60,7 @@ async function start(kept = {}) {
     }
     if (!tour.calm.matches) busy = sway.step(dt, tour.active ? tour.velocity : still) || busy;
     busy = details.step(dt) || busy;
+    works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
     draw();
     if (busy) requestAnimationFrame(tick); else running = false;
   };
@@ -81,6 +83,12 @@ async function start(kept = {}) {
     if (!leaving) focusView();
   } });
   const details = new Details({ world, furniture, info, sway, camera, calm: tour.calm, say: text => { $('info-text').textContent = text; } });
+  // 作品の展示（棚の上の作品と本）。読めないときも、部屋はそのまま使える
+  const works = new Works({
+    furniture, canvas, camera, sign: 'sign_works', calm: tour.calm,
+    ready: () => page.contains('inside') && !editor.active && !tour.move, pause: () => controls.release(), redraw: () => wake()
+  });
+  works.open('works.json').then(() => wake()).catch(error => console.warn('works', error));
   const showViews = () => {
     const views = tour.list();
     if (tour.current && !views.some(v => v.id === tour.current)) tour.current = null;
@@ -236,7 +244,7 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details };
+  window.techgare = { walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works };
 
   connectLayout({
     onRemote(items) {

@@ -19,7 +19,7 @@ async function download(url, onProgress) {
   return new Blob(parts).arrayBuffer();
 }
 
-async function loadModel(url, onProgress) {
+export async function loadModel(url, onProgress) {
   let data = await download(url, onProgress);
   // .glb を配れない公開先では、同じ中身を文字に変えた .txt を使う
   if (url.endsWith('.txt')) {

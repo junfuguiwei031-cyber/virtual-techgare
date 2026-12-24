@@ -1,0 +1,34 @@
+{
+  "shelf": "cabinet_white",
+  "books": {
+    "title": "桃下村塾の資料",
+    "body": "本を開くように、桃下村塾の資料を見られる場所です。",
+    "link": ""
+  },
+  "works": [
+    {
+      "title": "見本のロボット",
+      "maker": "（見本）",
+      "status": "見本",
+      "summary": "並べ方を確かめるための、仮の作品です。",
+      "detail": "ここに、作った人の工夫や使い方が入ります。200字まで書けます。",
+      "model": "works/sample_robot.glb"
+    },
+    {
+      "title": "見本の鉢植え",
+      "maker": "（見本）",
+      "status": "見本",
+      "summary": "並べ方を確かめるための、仮の作品です。",
+      "detail": "開発中の作品は、左上の札に「開発中」と出せます。",
+      "model": "works/sample_plant.glb"
+    },
+    {
+      "title": "見本のロケット",
+      "maker": "（見本）",
+      "status": "見本",
+      "summary": "並べ方を確かめるための、仮の作品です。",
+      "detail": "3Dモデルは1つ0.5MBまでです。棚に近づくと読み込みます。",
+      "model": "works/sample_rocket.glb"
+    }
+  ]
+}
