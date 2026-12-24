@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>マスコットの返事を試す</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--paper:#fffdf8;--ink:#23201b;--soft:#5d564b;--go:#c8452b}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;max-width:760px;margin:auto;padding:16px;background:#e9e5dc;color:var(--ink);font:16px/1.7 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif}
+h1{margin:0;font-size:22px}p{margin:2px 0 12px;color:var(--soft);font-size:14px}
+button,input,select{font:inherit;min-height:44px;border:1px solid #cfc7b6;border-radius:4px;background:var(--paper);color:inherit;padding:0 12px}
+button{cursor:pointer;font-weight:700}:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+#top{display:flex;flex-wrap:wrap;gap:10px;align-items:end}label{font-size:14px;display:grid}
+#log{flex:1;overflow-y:auto;margin:12px 0;padding:0;list-style:none}
+#log li{width:fit-content;max-width:85%;margin:0 0 10px auto;padding:8px 14px;border-radius:6px;background:#d8e6df;overflow-wrap:anywhere}
+#log li.ai{margin-left:0;background:var(--paper)}#log li.note{margin:0 auto 10px;background:none;color:var(--soft)}
+small{display:block;color:var(--soft)}
+form{display:flex;gap:8px}#text{flex:1;min-width:0}#send{background:var(--go);border-color:var(--go);color:#fff}
+#send:disabled{opacity:.5}#wait{min-height:24px;margin:4px 0 0}
+</style></head><body>
+<h1>マスコットの返事を試す</h1>
+<p>別の窓で開いて名前を変えると、同じ部屋に2人いる形で試せます。会話は両方の窓に出ます。</p>
+<div id="top">
+<label>あなたの名前<input id="name" maxlength="12" value="ゲスト" size="10"></label>
+<button id="clear" type="button">会話を消す</button></div>
+<ul id="log" aria-live="polite"></ul>
+<form><input id="text" maxlength="200" aria-label="話しかける言葉" placeholder="話しかける" autocomplete="off"><button id="send">送る</button></form>
+<p id="wait" role="status"></p>
+<script>
+const $ = id => document.getElementById(id);
+let shown = '';
+const post = (path, data) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+async function refresh() {
+  try {
+    const log = await (await fetch('/log')).json(), key = log.map(m => m.id).join();
+    if (key === shown) return;
+    shown = key;
+    $('log').replaceChildren(...log.map(m => {
+      const li = document.createElement('li'), s = document.createElement('small');
+      li.className = m.who;
+      s.textContent = m.who === 'ai' ? `${m.name} ${m.sec}秒` : m.name;
+      li.append(s, m.text);
+      return li;
+    }));
+    $('log').scrollTop = $('log').scrollHeight;
+  } catch { $('wait').textContent = 'PC2につながりません。'; }
+}
+document.querySelector('form').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('text').value.trim();
+  if (!text || $('send').disabled) return;
+  $('text').value = ''; $('send').disabled = true; $('wait').textContent = '考えています';
+  try { const r = await post('/say', { name: $('name').value, text }); if (!r.ok) throw 0; $('wait').textContent = ''; }
+  catch { $('wait').textContent = '送れませんでした。'; $('text').value = text; }
+  $('send').disabled = false; refresh(); $('text').focus();
+};
+$('clear').onclick = async () => { await post('/clear', {}); refresh(); };
+setInterval(refresh, 1000); refresh();
+</script></body></html>
