@@ -1,0 +1,290 @@
+import * as THREE from 'three';
+import { readItems, applyItems } from './layout.js';
+
+const GROUPS = [['sign', '情報の目印（仮）'], ['chair', 'いす'], ['desk', '机'], ['shelf', '収納'], ['board', 'ボード・画面'], ['other', 'その他'], ['cord', '天井コード']];
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const turn = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+export class Editor {
+  constructor({ canvas, room, world, furniture, list, ceiling, draw, onChange }) {
+    Object.assign(this, { canvas, room, world, furniture, list, ceiling, draw, onChange });
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 30);
+    this.view = { x: 0, z: 0, zoom: 1 };
+    this.active = false;
+    this.selected = null;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.pointers = new Map();
+    this.frame = new THREE.LineLoop(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3)),
+      new THREE.LineBasicMaterial({ color: 0xff3b14, depthTest: false }));
+    this.fill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff3b14, transparent: true, opacity: 0.22, depthTest: false }));
+    for (const o of [this.frame, this.fill]) { o.visible = false; o.renderOrder = 10; o.frustumCulled = false; world.add(o); }
+    for (const f of furniture.values()) {
+      f.geometry.computeBoundingBox();
+      const b = f.geometry.boundingBox;
+      f.userData.box = { cx: (b.min.x + b.max.x) / 2, cz: (b.min.z + b.max.z) / 2, w: b.max.x - b.min.x, d: b.max.z - b.min.z };
+    }
+    this.initial = readItems(furniture);
+    this.saved = this.initial;
+    this.bindPointer();
+    this.bindKeys();
+    this.bindPanel();
+  }
+
+  get dirty() { return JSON.stringify(readItems(this.furniture)) !== JSON.stringify(this.saved); }
+
+  open() {
+    this.active = true;
+    this.ceiling.visible = false;
+    this.setTags(true);
+    this.view = { x: 0, z: 0, zoom: 1 };
+    this.refresh();
+  }
+
+  close() {
+    this.active = false;
+    this.select(null);
+    this.ceiling.visible = true;
+    this.setTags(false);
+  }
+
+  setTags(on) {
+    for (const f of this.furniture.values()) { const t = f.getObjectByName('edit-tag'); if (t) t.visible = on; }
+  }
+
+  // 横長の画面では部屋を横向きに見せる
+  resize(w, h) {
+    this.width = w; this.height = h;
+    this.sideways = w > h;
+    const { minX, maxX, minZ, maxZ } = this.room.bounds;
+    const across = (this.sideways ? maxZ - minZ : maxX - minX) + 0.7, down = (this.sideways ? maxX - minX : maxZ - minZ) + 0.7;
+    const half = Math.max(down, across * h / w) / 2;
+    Object.assign(this.camera, { top: half, bottom: -half, left: -half * w / h, right: half * w / h });
+  }
+
+  look() {
+    const c = this.camera;
+    c.zoom = this.view.zoom;
+    c.up.set(this.sideways ? 1 : 0, 0, this.sideways ? 0 : -1);
+    c.position.set(this.view.x, 12, this.view.z);
+    c.lookAt(this.view.x, 0, this.view.z);
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld();
+    for (const f of this.furniture.values()) {
+      const t = f.getObjectByName('edit-tag');
+      if (t) t.rotation.y = (this.sideways ? -Math.PI / 2 : 0) - f.rotation.y;
+    }
+    this.placeFrame();
+  }
+
+  toWorld(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const v = new THREE.Vector3((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2, 0).unproject(this.camera);
+    return { x: v.x, z: v.z };
+  }
+
+  center(f) {
+    const { cx, cz } = f.userData.box, s = Math.sin(f.rotation.y), c = Math.cos(f.rotation.y);
+    return { x: f.position.x + cx * c + cz * s, z: f.position.z - cx * s + cz * c };
+  }
+
+  // 家具の中心を p に置く。部屋からはみ出さないようにし、目印は壁に沿わせる
+  moveTo(f, p) {
+    const { box, type } = f.userData, b = this.room.bounds;
+    let { x, z } = p;
+    if (type === 'sign') {
+      const gaps = [['minX', x - b.minX, Math.PI / 2], ['maxX', b.maxX - x, -Math.PI / 2], ['minZ', z - b.minZ, 0], ['maxZ', b.maxZ - z, Math.PI]];
+      const [wall, gap, yaw] = gaps.sort((m, n) => m[1] - n[1])[0];
+      if (gap < 0.5) {
+        f.rotation.y = yaw;
+        const along = wall.endsWith('Z') ? x : z;
+        const pillar = (this.room.pillars || []).find(q => q.wall === wall && along + box.w / 2 > q.from && along - box.w / 2 < q.to);
+        const off = 0.04 + (wall.endsWith('X') ? 0.03 : 0) + (pillar ? pillar.depth : 0);
+        if (wall === 'minX') x = b.minX + off; if (wall === 'maxX') x = b.maxX - off;
+        if (wall === 'minZ') z = b.minZ + off; if (wall === 'maxZ') z = b.maxZ - off;
+      }
+    }
+    const s = Math.sin(f.rotation.y), c = Math.cos(f.rotation.y);
+    const hx = (Math.abs(c) * box.w + Math.abs(s) * box.d) / 2, hz = (Math.abs(s) * box.w + Math.abs(c) * box.d) / 2;
+    x = Math.max(b.minX + hx, Math.min(b.maxX - hx, x));
+    z = Math.max(b.minZ + hz, Math.min(b.maxZ - hz, z));
+    f.position.x = x - box.cx * c - box.cz * s;
+    f.position.z = z + box.cx * s - box.cz * c;
+  }
+
+  pick(p) {
+    let best = null, area = Infinity;
+    const slack = 7 / (this.height / (this.camera.top * 2) * this.view.zoom);
+    for (const f of this.furniture.values()) {
+      if (!f.visible) continue;
+      const { box } = f.userData, o = this.center(f), s = Math.sin(f.rotation.y), c = Math.cos(f.rotation.y);
+      const dx = p.x - o.x, dz = p.z - o.z, u = dx * c - dz * s, v = dx * s + dz * c;
+      const w = Math.max(box.w, 0.3) / 2 + slack, d = Math.max(box.d, 0.3) / 2 + slack;
+      if (Math.abs(u) <= w && Math.abs(v) <= d && w * d < area) { area = w * d; best = f; }
+    }
+    return best;
+  }
+
+  placeFrame() {
+    const f = this.selected;
+    this.frame.visible = this.fill.visible = !!f;
+    if (!f) return;
+    const { box } = f.userData, o = this.center(f), s = Math.sin(f.rotation.y), c = Math.cos(f.rotation.y);
+    const w = Math.max(box.w, 0.24) / 2 + 0.03, d = Math.max(box.d, 0.24) / 2 + 0.03, a = this.frame.geometry.attributes.position;
+    [[-w, -d], [w, -d], [w, d], [-w, d]].forEach(([u, v], i) => a.setXYZ(i, o.x + u * c + v * s, 3, o.z - u * s + v * c));
+    a.needsUpdate = true;
+    this.fill.position.set(o.x, 2.99, o.z);
+    this.fill.rotation.y = f.rotation.y;
+    this.fill.scale.set(w * 2, 1, d * 2);
+  }
+
+  select(f) { this.selected = f; this.showSelected(); if (this.active) this.draw(); }
+
+  remember(before = JSON.stringify(readItems(this.furniture))) {
+    this.undoStack.push(before);
+    if (this.undoStack.length > 100) this.undoStack.shift();
+    this.redoStack.length = 0;
+  }
+
+  change(action) { this.remember(); action(); this.refresh(); }
+
+  travel(from, to) {
+    if (!from.length) return;
+    to.push(JSON.stringify(readItems(this.furniture)));
+    applyItems(this.furniture, JSON.parse(from.pop()));
+    if (this.selected && !this.selected.visible) this.selected = null;
+    this.refresh();
+  }
+  undo() { this.travel(this.undoStack, this.redoStack); }
+  redo() { this.travel(this.redoStack, this.undoStack); }
+
+  rotate(angle) {
+    const f = this.selected;
+    if (f) this.change(() => { const o = this.center(f); f.rotation.y = turn(f.rotation.y + angle); this.moveTo(f, o); });
+  }
+  stow(f = this.selected) { if (f) { this.change(() => { f.visible = false; if (this.selected === f) this.selected = null; }); } }
+  takeOut(f) { this.change(() => { f.visible = true; this.selected = f; }); }
+
+  bindPointer() {
+    const c = this.canvas;
+    let drag = null, pinch = null;
+    const spread = () => { const [a, b] = [...this.pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    c.addEventListener('pointerdown', e => {
+      if (!this.active) return;
+      c.setPointerCapture(e.pointerId);
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pointers.size === 2) { drag = null; pinch = { size: spread(), zoom: this.view.zoom }; return; }
+      const p = this.toWorld(e), f = this.pick(p);
+      this.select(f);
+      if (f) { const o = this.center(f); drag = { f, dx: o.x - p.x, dz: o.z - p.z, sx: e.clientX, sy: e.clientY, before: JSON.stringify(readItems(this.furniture)), moved: false }; }
+      else drag = { from: p, moved: false };
+    });
+    c.addEventListener('pointermove', e => {
+      if (!this.active || !this.pointers.has(e.pointerId)) return;
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && this.pointers.size === 2) { this.zoom(pinch.zoom * spread() / pinch.size); return; }
+      if (!drag) return;
+      const p = this.toWorld(e);
+      if (drag.f) {
+        if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+        drag.moved = true;
+        this.moveTo(drag.f, { x: p.x + drag.dx, z: p.z + drag.dz });
+      } else if (this.view.zoom > 1) {
+        this.view.x += drag.from.x - p.x;
+        this.view.z += drag.from.z - p.z;
+        this.limitView();
+      }
+      this.draw();
+    });
+    const up = e => {
+      this.pointers.delete(e.pointerId);
+      if (this.pointers.size < 2) pinch = null;
+      if (drag?.f && drag.moved) { this.remember(drag.before); this.refresh(); }
+      drag = null;
+    };
+    for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, up);
+    c.addEventListener('wheel', e => { if (!this.active) return; e.preventDefault(); this.zoom(this.view.zoom * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  }
+
+  zoom(z) { this.view.zoom = Math.max(1, Math.min(5, z)); this.limitView(); this.draw(); }
+  limitView() {
+    const k = 1 - 1 / this.view.zoom, b = this.room.bounds;
+    this.view.x = Math.max(b.minX * k, Math.min(b.maxX * k, this.view.x));
+    this.view.z = Math.max(b.minZ * k, Math.min(b.maxZ * k, this.view.z));
+  }
+
+  bindKeys() {
+    addEventListener('keydown', e => {
+      if (!this.active) return;
+      const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+      if (mod && key === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
+      if (mod && key === 'y') { e.preventDefault(); this.redo(); return; }
+      if (mod || !this.selected) return;
+      const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+      if (step) {
+        e.preventDefault();
+        const [u, v] = step, f = this.selected, o = this.center(f), d = 0.05;
+        this.change(() => this.moveTo(f, this.sideways ? { x: o.x - v * d, z: o.z + u * d } : { x: o.x + u * d, z: o.z + v * d }));
+      } else if (key === 'r') this.rotate(e.shiftKey ? Math.PI / 12 : -Math.PI / 12);
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.stow(); }
+      else if (e.key === 'Escape') this.select(null);
+    });
+  }
+
+  bindPanel() {
+    $('turn-left').onclick = () => this.rotate(Math.PI / 12);
+    $('turn-right').onclick = () => this.rotate(-Math.PI / 12);
+    $('turn-quarter').onclick = () => this.rotate(-Math.PI / 2);
+    $('stow').onclick = () => this.stow();
+    $('undo').onclick = () => this.undo();
+    $('redo').onclick = () => this.redo();
+    $('revert').onclick = () => this.change(() => { applyItems(this.furniture, this.saved); this.selected = null; });
+    $('zoom-in').onclick = () => this.zoom(this.view.zoom * 1.4);
+    $('zoom-out').onclick = () => this.zoom(this.view.zoom / 1.4);
+    $('copy').onclick = async () => {
+      const items = readItems(this.furniture);
+      const data = { ...this.list, placements: this.list.placements.map(p => ({ ...p, ...items[p.id] })) };
+      try { await navigator.clipboard.writeText(JSON.stringify(data, null, 1)); this.say('配置データをコピーしました'); }
+      catch { this.say('コピーできませんでした'); }
+    };
+  }
+
+  say(text) { $('note').textContent = text; }
+
+  showSelected() {
+    const f = this.selected;
+    $('selected').hidden = !f;
+    $('hint').hidden = !!f;
+    if (f) $('selected-name').textContent = f.userData.label;
+  }
+
+  refresh() {
+    this.showSelected();
+    $('undo').setAttribute('aria-disabled', !this.undoStack.length);
+    $('redo').setAttribute('aria-disabled', !this.redoStack.length);
+    const all = [...this.furniture.values()], open = new Set([...document.querySelectorAll('#groups details[open]')].map(d => d.dataset.type));
+    const first = !$('groups').children.length;
+    $('groups').replaceChildren(...GROUPS.map(([type, title]) => {
+      const items = all.filter(f => f.userData.type === type), out = items.filter(f => f.visible).length;
+      const kinds = new Map();
+      for (const f of items) { const k = kinds.get(f.userData.object) || []; k.push(f); kinds.set(f.userData.object, k); }
+      const rows = [...kinds.values()].map(k => {
+        const inside = k.filter(f => !f.visible);
+        const b = el('button', { type: 'button', className: 'item', onclick: () => (inside.length ? this.takeOut(inside[0]) : this.select(k[0])) },
+          el('span', { textContent: k[0].userData.label }), el('b', { textContent: inside.length ? (k.length > 1 ? `出す（残り${inside.length}）` : '出す') : '配置中' }));
+        b.classList.toggle('out', !inside.length);
+        return b;
+      });
+      const bulk = el('div', { className: 'bulk' },
+        el('button', { type: 'button', textContent: '全部出す', onclick: () => this.change(() => items.forEach(f => { f.visible = true; })) }),
+        el('button', { type: 'button', textContent: '全部しまう', onclick: () => this.change(() => { items.forEach(f => { f.visible = false; }); this.selected = null; }) }));
+      const d = el('details', { open: first ? type === 'sign' : open.has(type) }, el('summary', {}, el('span', { textContent: title }), el('small', { textContent: `${out} / ${items.length}` })), ...rows, bulk);
+      d.dataset.type = type;
+      return d;
+    }));
+    this.onChange();
+    if (this.active) this.draw();
+  }
+}

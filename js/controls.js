@@ -1,0 +1,89 @@
+// キーボード、マウス、指の操作を「どちらへ歩くか」「どちらを見るか」に変える
+const KEYS = {
+  KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
+  KeyA: 'left', KeyD: 'right', ArrowLeft: 'turnLeft', ArrowRight: 'turnRight',
+  KeyQ: 'turnLeft', KeyE: 'turnRight', ShiftLeft: 'run', ShiftRight: 'run'
+};
+const STICK_RANGE = 46;
+
+export class Controls {
+  constructor(surface, stick, wake) {
+    this.enabled = true;
+    this.held = new Set();
+    this.stick = { x: 0, y: 0, id: null };
+    this.lookId = null;
+    this.turnX = 0;
+    this.turnY = 0;
+    const knob = stick.firstElementChild;
+
+    addEventListener('keydown', e => {
+      if (!this.enabled || !KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      this.held.add(KEYS[e.code]);
+      wake();
+    });
+    addEventListener('keyup', e => this.held.delete(KEYS[e.code]));
+    addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => this.release());
+
+    const moveStick = e => {
+      const box = stick.getBoundingClientRect();
+      let x = e.clientX - box.left - box.width / 2, y = e.clientY - box.top - box.height / 2;
+      const over = Math.max(1, Math.hypot(x, y) / STICK_RANGE);
+      x /= over; y /= over;
+      knob.style.transform = `translate(${x}px, ${y}px)`;
+      this.stick.x = x / STICK_RANGE;
+      this.stick.y = y / STICK_RANGE;
+      wake();
+    };
+    stick.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      stick.setPointerCapture(e.pointerId);
+      this.stick.id = e.pointerId;
+      moveStick(e);
+    });
+    stick.addEventListener('pointermove', e => { if (e.pointerId === this.stick.id) moveStick(e); });
+    this.dropStick = () => {
+      Object.assign(this.stick, { x: 0, y: 0, id: null });
+      knob.style.transform = '';
+    };
+    for (const name of ['pointerup', 'pointercancel']) stick.addEventListener(name, this.dropStick);
+
+    let px = 0, py = 0;
+    surface.addEventListener('pointerdown', e => {
+      if (!this.enabled || this.lookId !== null) return;
+      surface.setPointerCapture(e.pointerId);
+      surface.focus({ preventScroll: true });
+      this.lookId = e.pointerId; px = e.clientX; py = e.clientY;
+      surface.classList.add('looking');
+    });
+    surface.addEventListener('pointermove', e => {
+      if (e.pointerId !== this.lookId) return;
+      const rate = e.pointerType === 'touch' ? 0.0055 : 0.0038;
+      this.turnX += (e.clientX - px) * rate;
+      this.turnY += (e.clientY - py) * rate;
+      px = e.clientX; py = e.clientY;
+      wake();
+    });
+    this.dropLook = () => { this.lookId = null; surface.classList.remove('looking'); };
+    for (const name of ['pointerup', 'pointercancel']) {
+      surface.addEventListener(name, e => { if (e.pointerId === this.lookId) this.dropLook(); });
+    }
+  }
+
+  release() { this.held.clear(); this.dropStick?.(); this.dropLook?.(); }
+
+  get active() { return this.held.size > 0 || this.stick.id !== null; }
+
+  read(dt) {
+    const on = k => (this.held.has(k) ? 1 : 0);
+    const turnX = this.turnX + (on('turnLeft') - on('turnRight')) * 1.9 * dt, turnY = this.turnY;
+    this.turnX = this.turnY = 0;
+    return {
+      forward: on('up') - on('down') - this.stick.y,
+      right: on('right') - on('left') + this.stick.x,
+      run: this.held.has('run'),
+      turnX, turnY
+    };
+  }
+}

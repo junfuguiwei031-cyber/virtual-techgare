@@ -1,0 +1,23 @@
+{
+  "name": "テクガレ",
+  "model": "models/mdl_room_techgare_bare_v01.glb",
+  "furniture": "furniture.json",
+  "info": "info.json",
+  "ceilingHeight": 2.7,
+  "bounds": { "minX": -3.5, "maxX": 3.5, "minZ": -6, "maxZ": 6 },
+  "pillars": [
+    { "wall": "minZ", "from": -0.66, "to": 0.66, "depth": 0.33 },
+    { "wall": "maxZ", "from": -0.86, "to": -0.24, "depth": 0.38 }
+  ],
+  "cellSize": 0.05,
+  "bodyRadius": 0.18,
+  "obstacleHeight": [0.12, 1.7],
+  "eyeHeight": 1.55,
+  "walkSpeed": 1.7,
+  "runSpeed": 3.2,
+  "start": { "x": 0.6, "z": 4.2, "yaw": 0, "pitch": -0.04 },
+  "viewObjects": ["big_screen"],
+  "views": [
+    { "id": "all", "name": "部屋全体", "x": 0.6, "y": 2.15, "z": 4.75, "yaw": 0, "pitch": -0.2 }
+  ]
+}

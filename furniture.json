@@ -1,0 +1,810 @@
+{
+ "model": "models/mdl_furniture_techgare_v03.glb",
+ "objects": {
+  "desk_pc_double": {
+   "name": "PC机（2台分）",
+   "type": "desk",
+   "size": [
+    0.72,
+    1.2,
+    2.1
+   ]
+  },
+  "desk_pc_screen_side": {
+   "name": "PC机（大スクリーンの横）",
+   "type": "desk",
+   "size": [
+    1.8,
+    1.16,
+    0.72
+   ]
+  },
+  "table_monitor": {
+   "name": "机（モニターつき）",
+   "type": "desk",
+   "size": [
+    0.9,
+    1.21,
+    1.5
+   ]
+  },
+  "desk_back_white": {
+   "name": "作業机（白）",
+   "type": "desk",
+   "size": [
+    1.65,
+    0.79,
+    0.62
+   ]
+  },
+  "desk_back_green": {
+   "name": "作業台（緑の脚）",
+   "type": "desk",
+   "size": [
+    0.76,
+    1.26,
+    1.8
+   ]
+  },
+  "cord_single_a": {
+   "name": "天井コード（大スクリーン側）",
+   "type": "cord",
+   "size": [
+    0.34,
+    2.71,
+    0.13
+   ]
+  },
+  "cord_single_b": {
+   "name": "天井コード（中央）",
+   "type": "cord",
+   "size": [
+    0.34,
+    2.71,
+    0.13
+   ]
+  },
+  "cord_triple_1": {
+   "name": "天井コード（3本組の1）",
+   "type": "cord",
+   "size": [
+    0.07,
+    0.91,
+    0.05
+   ]
+  },
+  "cord_triple_2": {
+   "name": "天井コード（3本組の2）",
+   "type": "cord",
+   "size": [
+    0.07,
+    0.96,
+    0.05
+   ]
+  },
+  "cord_triple_3": {
+   "name": "天井コード（3本組の3）",
+   "type": "cord",
+   "size": [
+    0.07,
+    0.86,
+    0.05
+   ]
+  },
+  "shelf_back_a": {
+   "name": "スチール棚（奥・時計側）",
+   "type": "shelf",
+   "size": [
+    1.5,
+    2.34,
+    0.55
+   ]
+  },
+  "shelf_back_b": {
+   "name": "スチール棚（奥・角側）",
+   "type": "shelf",
+   "size": [
+    1.5,
+    2.34,
+    0.55
+   ]
+  },
+  "trash_bin": {
+   "name": "ゴミ箱",
+   "type": "other",
+   "size": [
+    0.35,
+    0.77,
+    0.35
+   ]
+  },
+  "barrier_poles": {
+   "name": "仕切りポール（5本組）",
+   "type": "other",
+   "size": [
+    1.04,
+    0.97,
+    0.33
+   ]
+  },
+  "cabinet_white": {
+   "name": "収納棚（白・本つき）",
+   "type": "shelf",
+   "size": [
+    0.46,
+    1.48,
+    1.65
+   ]
+  },
+  "whiteboard": {
+   "name": "ホワイトボード",
+   "type": "board",
+   "size": [
+    0.61,
+    2.13,
+    1.31
+   ]
+  },
+  "cardboard": {
+   "name": "段ボール（2枚）",
+   "type": "other",
+   "size": [
+    0.25,
+    0.8,
+    1.4
+   ]
+  },
+  "cabinet_low": {
+   "name": "低い収納",
+   "type": "shelf",
+   "size": [
+    0.47,
+    1.07,
+    1.22
+   ]
+  },
+  "shelf_boxes": {
+   "name": "スチール棚（段ボール箱つき）",
+   "type": "shelf",
+   "size": [
+    0.6,
+    2.12,
+    1.53
+   ]
+  },
+  "cabinet_green": {
+   "name": "引き出し（緑）",
+   "type": "shelf",
+   "size": [
+    0.62,
+    1.25,
+    0.6
+   ]
+  },
+  "box_black": {
+   "name": "黒い箱",
+   "type": "other",
+   "size": [
+    0.56,
+    0.95,
+    0.55
+   ]
+  },
+  "partition_left": {
+   "name": "吸音パネル（左）",
+   "type": "board",
+   "size": [
+    0.4,
+    1.93,
+    1.2
+   ]
+  },
+  "cabinet_speaker": {
+   "name": "引き出し（スピーカーつき）",
+   "type": "shelf",
+   "size": [
+    0.8,
+    0.96,
+    0.51
+   ]
+  },
+  "big_screen": {
+   "name": "大スクリーン",
+   "type": "board",
+   "size": [
+    1.96,
+    2.12,
+    0.7
+   ]
+  },
+  "partition_right": {
+   "name": "吸音パネル（右）",
+   "type": "board",
+   "size": [
+    0.4,
+    1.93,
+    1.2
+   ]
+  },
+  "board_white_right": {
+   "name": "白いボード（右）",
+   "type": "board",
+   "size": [
+    0.45,
+    1.82,
+    0.9
+   ]
+  },
+  "chair_black_tab": {
+   "name": "いす（黒・机つき）",
+   "type": "chair",
+   "size": [
+    0.77,
+    0.96,
+    0.73
+   ]
+  },
+  "chair_mesh": {
+   "name": "いす（黒・パイプ）",
+   "type": "chair",
+   "size": [
+    0.51,
+    0.93,
+    0.5
+   ]
+  },
+  "chair_navy": {
+   "name": "いす（紺・ひじ掛けつき）",
+   "type": "chair",
+   "size": [
+    0.55,
+    0.88,
+    0.52
+   ]
+  },
+  "chair_white_tab": {
+   "name": "いす（白・机つき）",
+   "type": "chair",
+   "size": [
+    0.73,
+    0.83,
+    0.66
+   ]
+  },
+  "folding": {
+   "name": "折りたたみ机",
+   "type": "desk",
+   "size": [
+    1.5,
+    0.72,
+    0.6
+   ]
+  },
+  "trap": {
+   "name": "台形の机",
+   "type": "desk",
+   "size": [
+    1.6,
+    0.72,
+    0.69
+   ]
+  },
+  "white_table": {
+   "name": "白い机",
+   "type": "desk",
+   "size": [
+    1.8,
+    0.71,
+    0.6
+   ]
+  },
+  "sign_board": {
+   "name": "活動の掲示板",
+   "type": "sign",
+   "size": [
+    1.6,
+    1.1,
+    0.05
+   ],
+   "color": "#c8452b"
+  },
+  "sign_schedule": {
+   "name": "次の予定",
+   "type": "sign",
+   "size": [
+    1.4,
+    1.0,
+    0.05
+   ],
+   "color": "#2f6f5e"
+  },
+  "sign_game": {
+   "name": "ゲームの壁",
+   "type": "sign",
+   "size": [
+    2.2,
+    1.3,
+    0.05
+   ],
+   "color": "#5b4a9c"
+  },
+  "sign_works": {
+   "name": "作品の展示",
+   "type": "sign",
+   "size": [
+    1.8,
+    1.0,
+    0.05
+   ],
+   "color": "#a8661a"
+  },
+  "sign_ideas": {
+   "name": "提案ポスト",
+   "type": "sign",
+   "size": [
+    0.9,
+    0.8,
+    0.05
+   ],
+   "color": "#23201b"
+  }
+ },
+ "placements": [
+  {
+   "id": "desk_pc_double_01",
+   "object": "desk_pc_double",
+   "x": -3.0848,
+   "z": -0.9641,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "desk_pc_screen_side_01",
+   "object": "desk_pc_screen_side",
+   "x": -2.55,
+   "z": -5.642,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "table_monitor_01",
+   "object": "table_monitor",
+   "x": 1.47,
+   "z": -1.7823,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "desk_back_white_01",
+   "object": "desk_back_white",
+   "x": -2.625,
+   "z": 5.69,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "desk_back_green_01",
+   "object": "desk_back_green",
+   "x": 3.1,
+   "z": 4.4557,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "cord_single_a_01",
+   "object": "cord_single_a",
+   "x": -0.8154,
+   "z": -2.1155,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "cord_single_b_01",
+   "object": "cord_single_b",
+   "x": -0.8154,
+   "z": 0.5174,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "cord_triple_1_01",
+   "object": "cord_triple_1",
+   "x": -2.7,
+   "z": 3.2424,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "cord_triple_2_01",
+   "object": "cord_triple_2",
+   "x": -2.7,
+   "z": 3.3924,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "cord_triple_3_01",
+   "object": "cord_triple_3",
+   "x": -2.7,
+   "z": 3.5424,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "shelf_back_a_01",
+   "object": "shelf_back_a",
+   "x": 0.53,
+   "z": 5.705,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "shelf_back_b_01",
+   "object": "shelf_back_b",
+   "x": 2.06,
+   "z": 5.705,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "trash_bin_01",
+   "object": "trash_bin",
+   "x": -0.7,
+   "z": 5.42,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "barrier_poles_01",
+   "object": "barrier_poles",
+   "x": -1.38,
+   "z": 5.425,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "cabinet_white_01",
+   "object": "cabinet_white",
+   "x": -3.2535,
+   "z": 0.9367,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "whiteboard_01",
+   "object": "whiteboard",
+   "x": -2.62,
+   "z": -2.5316,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "cardboard_01",
+   "object": "cardboard",
+   "x": 2.885,
+   "z": -0.7845,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "cabinet_low_01",
+   "object": "cabinet_low",
+   "x": 3.26,
+   "z": -0.7595,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "shelf_boxes_01",
+   "object": "shelf_boxes",
+   "x": 3.14,
+   "z": 0.8458,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "cabinet_green_01",
+   "object": "cabinet_green",
+   "x": 3.17,
+   "z": 1.9747,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "box_black_01",
+   "object": "box_black",
+   "x": 3.157,
+   "z": 5.67,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "partition_left_01",
+   "object": "partition_left",
+   "x": -3.12,
+   "z": -4.8101,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "cabinet_speaker_01",
+   "object": "cabinet_speaker",
+   "x": -1.15,
+   "z": -5.727,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "big_screen_01",
+   "object": "big_screen",
+   "x": 0.14,
+   "z": -5.6375,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "partition_right_01",
+   "object": "partition_right",
+   "x": 3.1,
+   "z": -4.8608,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "board_white_right_01",
+   "object": "board_white_right",
+   "x": 3.2,
+   "z": -3.4937,
+   "yaw": 0,
+   "shown": false
+  },
+  {
+   "id": "chair_black_tab_01",
+   "object": "chair_black_tab",
+   "x": -0.9,
+   "z": 1.3671,
+   "yaw": -3.1416,
+   "shown": false
+  },
+  {
+   "id": "chair_mesh_01",
+   "object": "chair_mesh",
+   "x": -0.5701,
+   "z": 2.5482,
+   "yaw": -0.3491,
+   "shown": true
+  },
+  {
+   "id": "chair_mesh_02",
+   "object": "chair_mesh",
+   "x": 0.3263,
+   "z": 2.3478,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "chair_mesh_03",
+   "object": "chair_mesh",
+   "x": -0.3,
+   "z": 2.6329,
+   "yaw": 0.0,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_01",
+   "object": "chair_navy",
+   "x": 2.75,
+   "z": -4.1013,
+   "yaw": 2.5307,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_02",
+   "object": "chair_navy",
+   "x": 2.95,
+   "z": -2.5823,
+   "yaw": 1.3963,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_03",
+   "object": "chair_navy",
+   "x": 2.32,
+   "z": -2.15,
+   "yaw": 1.6057,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_04",
+   "object": "chair_navy",
+   "x": 1.5,
+   "z": -0.62,
+   "yaw": -0.0873,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_05",
+   "object": "chair_navy",
+   "x": 2.32,
+   "z": -1.4,
+   "yaw": 1.5359,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_06",
+   "object": "chair_navy",
+   "x": -2.05,
+   "z": -0.557,
+   "yaw": -1.0472,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_07",
+   "object": "chair_navy",
+   "x": -0.85,
+   "z": -0.1519,
+   "yaw": 0.3491,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_08",
+   "object": "chair_navy",
+   "x": -2.5,
+   "z": -1.4,
+   "yaw": 1.5708,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_09",
+   "object": "chair_navy",
+   "x": -0.85,
+   "z": -3.8987,
+   "yaw": 2.618,
+   "shown": false
+  },
+  {
+   "id": "chair_white_tab_01",
+   "object": "chair_white_tab",
+   "x": 0.95,
+   "z": 2.2785,
+   "yaw": -1.0472,
+   "shown": false
+  },
+  {
+   "id": "chair_white_tab_02",
+   "object": "chair_white_tab",
+   "x": -2.6,
+   "z": 2.481,
+   "yaw": 0.3491,
+   "shown": false
+  },
+  {
+   "id": "folding_01",
+   "object": "folding",
+   "x": -1.3392,
+   "z": -2.9839,
+   "yaw": -0.4887,
+   "shown": false
+  },
+  {
+   "id": "chair_black_tab_02",
+   "object": "chair_black_tab",
+   "x": 1.65,
+   "z": -5.2152,
+   "yaw": 2.7925,
+   "shown": false
+  },
+  {
+   "id": "chair_mesh_04",
+   "object": "chair_mesh",
+   "x": 2.38,
+   "z": -4.8608,
+   "yaw": -2.7925,
+   "shown": false
+  },
+  {
+   "id": "chair_navy_10",
+   "object": "chair_navy",
+   "x": 1.29,
+   "z": -4.162,
+   "yaw": -2.5307,
+   "shown": false
+  },
+  {
+   "id": "chair_white_tab_03",
+   "object": "chair_white_tab",
+   "x": -1.9,
+   "z": 0.6076,
+   "yaw": -2.7925,
+   "shown": false
+  },
+  {
+   "id": "folding_02",
+   "object": "folding",
+   "x": -1.6208,
+   "z": -2.4541,
+   "yaw": -0.4887,
+   "shown": false
+  },
+  {
+   "id": "trap_01",
+   "object": "trap",
+   "x": 1.8,
+   "z": -3.6456,
+   "yaw": 0.0,
+   "shown": false
+  },
+  {
+   "id": "white_table_01",
+   "object": "white_table",
+   "x": -0.0053,
+   "z": 1.419,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "trap_02",
+   "object": "trap",
+   "x": 1.8,
+   "z": -3.6456,
+   "yaw": -3.1416,
+   "shown": false
+  },
+  {
+   "id": "trap_03",
+   "object": "trap",
+   "x": -1.25,
+   "z": -1.0127,
+   "yaw": -0.1745,
+   "shown": false
+  },
+  {
+   "id": "trap_04",
+   "object": "trap",
+   "x": -1.25,
+   "z": -1.0127,
+   "yaw": 2.9671,
+   "shown": false
+  },
+  {
+   "id": "sign_board_01",
+   "object": "sign_board",
+   "x": 3.43,
+   "z": 3.5213,
+   "yaw": -1.5708,
+   "shown": true
+  },
+  {
+   "id": "sign_schedule_01",
+   "object": "sign_schedule",
+   "x": 3.43,
+   "z": -2.3162,
+   "yaw": -1.5708,
+   "shown": true
+  },
+  {
+   "id": "sign_game_01",
+   "object": "sign_game",
+   "x": 2.4,
+   "z": -5.96,
+   "yaw": 0.0,
+   "shown": true
+  },
+  {
+   "id": "sign_works_01",
+   "object": "sign_works",
+   "x": -3.43,
+   "z": 0.9334,
+   "yaw": 1.5708,
+   "shown": true
+  },
+  {
+   "id": "sign_ideas_01",
+   "object": "sign_ideas",
+   "x": -3.43,
+   "z": 2.9392,
+   "yaw": 1.5708,
+   "shown": true
+  }
+ ]
+}
