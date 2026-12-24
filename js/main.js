@@ -70,7 +70,14 @@ async function start(kept = {}) {
     last = performance.now();
     requestAnimationFrame(tick);
   };
-  const controls = new Controls(canvas, $('stick'), wake);
+  const showHint = locked => {
+    clearTimeout(showHint.timer);
+    $('hint-look').textContent = locked ? 'Esc：マウスの矢印を戻す　V：視点を選ぶ' : '画面をクリックすると、マウスで見回せます';
+    page.remove('quiet');
+    if (locked) showHint.timer = setTimeout(() => page.add('quiet'), 5000);
+  };
+  const controls = new Controls(canvas, $('stick'), wake, showHint);
+  showHint(false);
 
   // シンプル視点切り替えモード
   const sway = new Sway();
@@ -123,10 +130,13 @@ async function start(kept = {}) {
     $('mode-tour').setAttribute('aria-pressed', tour.active && !leaving);
   };
   let leaving = false;
+  let relock = false;   // 歩きに戻ったとき、マウスの見回しも元に戻す
   const startTour = () => {
     if (editor.active) return;
     leaving = false;
     controls.release();
+    if (!tour.active) relock = controls.locked;
+    controls.free();
     controls.enabled = false;
     if (!tour.active) tour.begin({ x: walker.x, y: room.eyeHeight, z: walker.z, yaw: walker.yaw, pitch: walker.pitch });
     showMode();
@@ -144,6 +154,7 @@ async function start(kept = {}) {
       tour.end();
       leaving = false;
       controls.enabled = !editor.active;
+      if (relock) controls.capture({ pointerType: 'mouse' });
       showMode();
     };
     tour.travel({ x: spot.x, z: spot.z, y: room.eyeHeight, yaw: e.yaw, pitch: Math.max(-0.1, Math.min(0.1, e.pitch)) }, finish);
@@ -190,6 +201,7 @@ async function start(kept = {}) {
     if (on === editor.active) return;
     dropTour();
     controls.release();
+    controls.free();
     controls.enabled = !on;
     page.toggle('editing', on);
     sway.rest();
@@ -204,12 +216,13 @@ async function start(kept = {}) {
   addEventListener('resize', resize);
   canvas.addEventListener('webglcontextrestored', draw);
   $('home').onclick = () => { walker.reset(); wake(); canvas.focus({ preventScroll: true }); };
-  $('enter').onclick = enter;
+  $('enter').onclick = e => { enter(); controls.capture(e); };
   $('mode-walk').onclick = stopTour;
   $('mode-tour').onclick = startTour;
   $('view-prev').onclick = () => visitNext(-1);
   $('view-next').onclick = () => visitNext(1);
   addEventListener('keydown', e => {
+    if (e.code === 'KeyV' && page.contains('inside') && !editor.active && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (tour.active) stopTour(); else startTour(); return; }
     if (!page.contains('touring') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); visitNext(e.key === 'ArrowRight' ? 1 : -1); }
     else if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) stopTour();

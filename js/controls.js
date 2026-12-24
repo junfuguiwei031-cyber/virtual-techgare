@@ -5,9 +5,11 @@ const KEYS = {
   KeyQ: 'turnLeft', KeyE: 'turnRight', ShiftLeft: 'run', ShiftRight: 'run'
 };
 const STICK_RANGE = 46;
+const MOUSE = 0.0022;          // マウスで見回す速さ。大きくすると速い
 
 export class Controls {
-  constructor(surface, stick, wake) {
+  constructor(surface, stick, wake, onLock = () => {}) {
+    this.surface = surface;
     this.enabled = true;
     this.held = new Set();
     this.stick = { x: 0, y: 0, id: null };
@@ -52,24 +54,48 @@ export class Controls {
     let px = 0, py = 0;
     surface.addEventListener('pointerdown', e => {
       if (!this.enabled || this.lookId !== null) return;
-      surface.setPointerCapture(e.pointerId);
       surface.focus({ preventScroll: true });
+      if (this.locked) return;
+      surface.setPointerCapture(e.pointerId);
+      this.capture(e);          // できない環境では、ドラッグで見回す
       this.lookId = e.pointerId; px = e.clientX; py = e.clientY;
       surface.classList.add('looking');
     });
     surface.addEventListener('pointermove', e => {
-      if (e.pointerId !== this.lookId) return;
+      if (this.locked || e.pointerId !== this.lookId) return;
       const rate = e.pointerType === 'touch' ? 0.0055 : 0.0038;
-      this.turnX += (e.clientX - px) * rate;
-      this.turnY += (e.clientY - py) * rate;
+      this.turnX -= (e.clientX - px) * rate;
+      this.turnY -= (e.clientY - py) * rate;
       px = e.clientX; py = e.clientY;
       wake();
+    });
+    document.addEventListener('mousemove', e => {
+      if (!this.locked || !this.enabled) return;
+      if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return;   // まれに出る、飛んだ値を捨てる
+      this.turnX -= e.movementX * MOUSE;
+      this.turnY -= e.movementY * MOUSE;
+      wake();
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (this.locked && !this.enabled) { document.exitPointerLock(); return; }
+      if (this.locked) this.dropLook();
+      onLock(this.locked);
     });
     this.dropLook = () => { this.lookId = null; surface.classList.remove('looking'); };
     for (const name of ['pointerup', 'pointercancel']) {
       surface.addEventListener(name, e => { if (e.pointerId === this.lookId) this.dropLook(); });
     }
   }
+
+  get locked() { return document.pointerLockElement === this.surface; }
+
+  // マウスで押したときだけ始める。Escで終わる
+  capture(e) {
+    if (e?.pointerType !== 'mouse' || !this.enabled || this.locked || !this.surface.requestPointerLock) return;
+    try { this.surface.requestPointerLock()?.catch?.(() => {}); } catch { /* ドラッグで見回す */ }
+  }
+
+  free() { if (this.locked) document.exitPointerLock(); }
 
   release() { this.held.clear(); this.dropStick?.(); this.dropLook?.(); }
 
