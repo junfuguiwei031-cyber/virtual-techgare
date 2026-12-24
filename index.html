@@ -102,6 +102,18 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
 @media (max-height:460px){#gate{padding:12px 18px;bottom:10px}#gate dl{display:none}#look{margin-top:8px}#gate h1{font-size:26px}#gate dl{margin-top:8px}#enter{margin-top:12px;min-height:44px}}
 @media (max-width:400px){#gate{padding:16px 18px 18px;right:12px;left:12px;bottom:12px}#gate h1{font-size:27px}#kinds{gap:4px}#kinds button{font-size:12.5px;white-space:nowrap}#gate dl{margin-top:8px}#enter{margin-top:14px}}
 @media (max-width:640px) and (max-height:700px){#gate dl{display:none}}
+/* 活動の掲示板。カードを押したときの説明と、画面の中央の印 */
+#board{width:min(520px,calc(100% - 24px));max-width:none;max-height:calc(100% - 24px);padding:26px 26px 28px;border:0;border-radius:6px;background:var(--paper);color:var(--ink);overflow:auto;overscroll-behavior:contain;user-select:text;-webkit-user-select:text}
+#board::backdrop{background:rgba(35,32,27,.6)}
+#board p,#board h2{margin:0;overflow-wrap:anywhere}
+#board .board-tag{width:fit-content;padding:1px 12px;border-radius:4px;background:#101a3c;color:var(--tag);font-size:15px;font-weight:700}
+#board h2{margin-top:12px;font-size:25px;line-height:1.4}
+#board .board-date{color:var(--soft);font-size:15px}
+#board .board-body{margin-top:14px;font-size:18px;line-height:1.85;white-space:pre-line}
+#board .board-close{position:absolute;top:14px;right:14px;width:44px;padding:0;border-radius:4px;background:#ece6d9;font-size:24px;line-height:1}
+#board-aim{position:fixed;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;border:2px solid var(--ink);visibility:hidden;pointer-events:none}
+#board-aim.on{width:22px;height:22px;margin:-11px;background:rgba(127,235,255,.35);border:3px solid #7febff}
+.inside:not(.editing) #board-aim{visibility:visible}
 /* スマホで歩くとき、作品のボタンと身ぶりのボタンが重ならないようにする */
 @media (any-pointer:coarse){body:not(.touring):has(#works-bar:not([hidden])) #acts{visibility:hidden}}
 </style>

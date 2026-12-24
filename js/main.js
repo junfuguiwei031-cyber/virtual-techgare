@@ -8,6 +8,7 @@ import { Sway } from './sway.js';
 import { Details } from './details.js';
 import { streak } from './streak.js';
 import { Works } from './works.js';
+import { Hologram, readActivities } from './hologram.js';
 import { People, KINDS, COLORS } from './people.js';
 import { Online, Bots } from './online.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
@@ -28,7 +29,9 @@ async function start(kept = {}) {
   const info = await (await fetch(room.info)).json();
   const net = await (await fetch('online.json')).json();
   const botCount = Math.min(100, +(params.get('bots') ?? net.bots) || 0);   // ?bots=30：自動で歩くお試しの分身
-  await loadFonts(JSON.stringify(info));
+  // 活動の掲示板の内容。読めないときは「準備中」と出し、部屋はそのまま使える
+  const news = await fetch('activities.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(readActivities).catch(error => { console.warn('activities', error); return []; });
+  await loadFonts(JSON.stringify([info, news]));
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 40);
   camera.rotation.order = 'YXZ';
@@ -52,8 +55,9 @@ async function start(kept = {}) {
   };
 
   // 動きがあるときだけ描き、スマホの電池を節約する
-  let running = false, last = 0, baseFov = 65;
+  let running = false, last = 0, baseFov = 65, board = null, glow = 0;
   const draw = () => {
+    board?.follow();
     if (editor.active) { editor.look(); renderer.render(world, editor.camera); return; }
     const e = eyeNow();
     const fov = baseFov + (tour.active ? tour.rush * 16 : 0);
@@ -80,6 +84,11 @@ async function start(kept = {}) {
     if (!tour.calm.matches) busy = sway.step(dt, tour.active ? tour.velocity : still) || busy;
     busy = details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
+    const shine = board ? board.step(dt, {
+      eye: tour.active ? tour.eye : walker, active: inside() && !SCREEN,
+      view: !tour.active || leaving ? null : tour.current === 'board' && (!tour.move || tour.move.cut || tour.move.short) ? 'on' : 'off'
+    }) : 0;
+    if (shine === 2) busy = true;
     if (inside()) {
       if (!tour.active) Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw });
       online?.tell(me);
@@ -91,7 +100,10 @@ async function start(kept = {}) {
     draw();
     if (busy || crowd === 2 || me.act) requestAnimationFrame(tick);
     else if (crowd === 1) setTimeout(() => requestAnimationFrame(tick), 55);   // 呼吸だけのときは、描く回数を減らす
-    else running = false;
+    else {
+      running = false;
+      if (shine === 1) { clearTimeout(glow); glow = setTimeout(wake, 70); }      // 掲示板の光のゆらぎ。1秒に15回まで
+    }
   };
   const hideLast = () => { for (const m of people.meshes) if (m.count) m.count -= m === people.arm.tint || m === people.leg.tint || m === people.leg.plain ? 2 : 1; };
   const wake = () => {
@@ -120,18 +132,26 @@ async function start(kept = {}) {
     if (!leaving) focusView();
   } });
   const details = new Details({ world, furniture, info, sway, camera, calm: tour.calm, say: text => { $('info-text').textContent = text; } });
+  // 作品や記事を見ているあいだは、歩く操作を止めてマウスの矢印を戻す。返した関数で、とじたときに元へ戻す
+  const pause = () => {
+    const was = controls.locked;
+    controls.release(); controls.free(); controls.enabled = false;
+    return () => { controls.enabled = !editor.active && !tour.active; if (was) controls.capture({ pointerType: 'mouse' }); };
+  };
+  const ready = () => page.contains('inside') && !editor.active && !tour.move;
   // 作品の展示（棚の上の作品と本）。読めないときも、部屋はそのまま使える
   const works = new Works({
     furniture, canvas, camera, sign: 'sign_works', calm: tour.calm,
-    ready: () => page.contains('inside') && !editor.active && !tour.move, locked: () => controls.locked, redraw: () => wake(),
-    // 作品を見ているあいだは、歩く操作を止めてマウスの矢印を戻す。返した関数で、とじたときに元へ戻す
-    pause: () => {
-      const was = controls.locked;
-      controls.release(); controls.free(); controls.enabled = false;
-      return () => { controls.enabled = !editor.active && !tour.active; if (was) controls.capture({ pointerType: 'mouse' }); };
-    }
+    ready, pause, locked: () => controls.locked, redraw: () => wake()
   });
   works.open('works.json').then(() => wake()).catch(error => console.warn('works', error));
+  // 活動の掲示板（真ん中の机のノートPCと、浮かぶ板）。「視点を選ぶ」では、部屋全体の次に並べる
+  const desk = furniture.get('white_table_01');
+  if (desk) {
+    board = new Hologram({ world, table: desk, items: news, furniture, canvas, camera, calm, ready, pause, locked: () => controls.locked, say: text => { $('info-text').textContent = text; } });
+    const list_ = tour.list.bind(tour);
+    tour.list = () => { const view = board.view(tour.fov, room.bounds, (x, z) => walker.grid.isFree(x, z)), all = list_(); if (view) all.splice(1, 0, view); return all; };
+  }
   const showViews = () => {
     const views = tour.list();
     if (tour.current && !views.some(v => v.id === tour.current)) tour.current = null;
@@ -243,6 +263,7 @@ async function start(kept = {}) {
     page.toggle('editing', on);
     sway.rest();
     details.clear();
+    board?.rest();
     people.group.visible = !on;
     if (on) editor.open(); else { editor.close(); rebuild(); }
     resize();
@@ -350,6 +371,7 @@ async function start(kept = {}) {
   else if (net.db) online = new Online({ db: net.db, room: net.room, bounds: room.bounds, people, onChange });
   page.toggle('screen', SCREEN);
   resize();
+  board?.warm(renderer, world);
   if (!inside()) gatePlace();
   let look = null;
   try { look = /^([0-5])([0-7])$/.exec(localStorage.getItem('techgare-look')); } catch { /* 読めないときは、でたらめに選ぶ */ }
@@ -373,7 +395,7 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works };
+  window.techgare = { people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board };
 
   connectLayout({
     onRemote(items) {
