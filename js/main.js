@@ -8,10 +8,13 @@ import { Sway } from './sway.js';
 import { Details } from './details.js';
 import { streak } from './streak.js';
 import { Works } from './works.js';
+import { People, KINDS, COLORS } from './people.js';
+import { Online, Bots } from './online.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view'), page = document.body.classList;
+const params = new URLSearchParams(location.search), SCREEN = params.has('screen');   // ?screen：実物の大スクリーンに映す画面
 
 // 3Dの中の文字は画像として描くので、先に書体を読んでおく（遅いときは待たない）
 function loadFonts(text) {
@@ -23,6 +26,8 @@ function loadFonts(text) {
 async function start(kept = {}) {
   const room = await (await fetch('room.json')).json();
   const info = await (await fetch(room.info)).json();
+  const net = await (await fetch('online.json')).json();
+  const botCount = Math.min(100, +(params.get('bots') ?? net.bots) || 0);   // ?bots=30：自動で歩くお試しの分身
   await loadFonts(JSON.stringify(info));
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 40);
@@ -34,11 +39,23 @@ async function start(kept = {}) {
   world.add(model);
   const walker = new Walker(buildGrid(model, room), room);
 
+  // みんなの分身
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const people = new People({ world, camera, calm }), me = people.me;
+  let online = null, clock = 0;
+  const inside = () => page.contains('inside');
+  const eyeNow = () => {
+    if (SCREEN) { const a = calm.matches ? 0 : clock * 0.11; return { x: 0.14 + Math.sin(a) * 1.0, y: 1.95, z: -5.15, yaw: Math.PI + Math.sin(a) * 0.17, pitch: -0.2 }; }
+    if (!inside()) return camera.aspect > 1 ? { x: -0.42, y: 0.95, z: -1.5, yaw: 0, pitch: -0.1 } : { x: 0, y: 1.05, z: -1.35, yaw: 0, pitch: -0.62 };
+    if (tour.active) return tour.eye;
+    return { x: walker.x, y: room.eyeHeight + me.y * 0.8, z: walker.z, yaw: walker.yaw, pitch: walker.pitch };
+  };
+
   // 動きがあるときだけ描き、スマホの電池を節約する
   let running = false, last = 0, baseFov = 65;
   const draw = () => {
     if (editor.active) { editor.look(); renderer.render(world, editor.camera); return; }
-    const e = tour.active ? tour.eye : { x: walker.x, y: room.eyeHeight, z: walker.z, yaw: walker.yaw, pitch: walker.pitch };
+    const e = eyeNow();
     const fov = baseFov + (tour.active ? tour.rush * 16 : 0);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.position.set(e.x, e.y, e.z);
@@ -50,8 +67,10 @@ async function start(kept = {}) {
     if (editor.active) { running = false; return; }
     const dt = Math.min(tour.active ? 0.05 : 0.1, (now - last) / 1000);
     last = now;
-    let busy = false;
-    if (tour.active) busy = tour.step(dt);
+    clock += dt;
+    let busy = SCREEN;
+    if (SCREEN || !inside()) { /* 入る前と大スクリーンでは、歩く操作を受けつけない */ }
+    else if (tour.active) busy = tour.step(dt);
     else {
       const input = controls.read(dt);
       walker.look(input.turnX, input.turnY);
@@ -61,9 +80,20 @@ async function start(kept = {}) {
     if (!tour.calm.matches) busy = sway.step(dt, tour.active ? tour.velocity : still) || busy;
     busy = details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
+    if (inside()) {
+      if (!tour.active) Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw });
+      online?.tell(me);
+    }
+    people.showMe = !SCREEN && (tour.active || !inside());
+    people.clear = !SCREEN && !inside() ? 2.7 : tour.active && tour.current !== 'all' ? 1.35 : 0.8;   // 目印を見るときは、手前の人で隠れないようにする
+    const crowd = people.step(dt);
+    if (!people.showMe && me.act) { people.pose(me, 0); hideLast(); }
     draw();
-    if (busy) requestAnimationFrame(tick); else running = false;
+    if (busy || crowd === 2 || me.act) requestAnimationFrame(tick);
+    else if (crowd === 1) setTimeout(() => requestAnimationFrame(tick), 55);   // 呼吸だけのときは、描く回数を減らす
+    else running = false;
   };
+  const hideLast = () => { for (const m of people.meshes) if (m.count) m.count -= m === people.arm.tint || m === people.leg.tint || m === people.leg.plain ? 2 : 1; };
   const wake = () => {
     if (running) return;
     running = true;
@@ -72,7 +102,7 @@ async function start(kept = {}) {
   };
   const showHint = locked => {
     clearTimeout(showHint.timer);
-    $('hint-look').textContent = locked ? 'Esc：マウスの矢印を戻す　V：視点を選ぶ' : '画面をクリックすると、マウスで見回せます';
+    $('hint-look').textContent = locked ? 'Esc：マウスの矢印を戻す　1・2・3：身ぶり　V：視点を選ぶ' : '画面をクリックすると、マウスで見回せます';
     page.remove('quiet');
     if (locked) showHint.timer = setTimeout(() => page.add('quiet'), 5000);
   };
@@ -118,6 +148,7 @@ async function start(kept = {}) {
   const visit = view => {
     if (tour.current !== view.id) details.focus(null);
     tour.go(view);
+    page.toggle('reading', view.id !== 'all');
     if (!tour.move || tour.move.short) focusView();
     for (const b of $('view-list').children) {
       const on = b.dataset.id === view.id;
@@ -135,8 +166,7 @@ async function start(kept = {}) {
     $('mode-walk').setAttribute('aria-pressed', !tour.active || leaving);
     $('mode-tour').setAttribute('aria-pressed', tour.active && !leaving);
   };
-  let leaving = false;
-  let relock = false;   // 歩きに戻ったとき、マウスの見回しも元に戻す
+  let leaving = false, relock = false;   // relock：歩きに戻ったとき、マウスの見回しも元に戻す
   const startTour = () => {
     if (editor.active) return;
     leaving = false;
@@ -196,7 +226,8 @@ async function start(kept = {}) {
     editor.resize(w, h);
     if (page.contains('touring') && !tour.move) { const v = tour.list().find(q => q.id === tour.current); if (v) { Object.assign(tour.eye, tour.pose(v)); focusView(); } }
     draw();
-    if (page.contains('inside')) wake();
+    if (!inside()) gatePlace();
+    wake();
   };
   // 家具の配置が変わったら、通れる場所を作り直す
   const rebuild = () => {
@@ -212,12 +243,82 @@ async function start(kept = {}) {
     page.toggle('editing', on);
     sway.rest();
     details.clear();
+    people.group.visible = !on;
     if (on) editor.open(); else { editor.close(); rebuild(); }
     resize();
     showSave();
     canvas.focus({ preventScroll: true });
   };
-  const enter = () => { page.add('inside'); wake(); canvas.focus({ preventScroll: true }); };
+  // 重ならない場所を選んで、部屋に登場する
+  const spawn = () => {
+    let best = null, room_ = -1;
+    for (let i = 0; i < 40; i++) {
+      const x = Math.random() * 4.4 - 2.2, z = Math.random() * 4.9 - 4.3;
+      if (!walker.grid.isFree(x, z)) continue;
+      const gap = Math.min(1.2, ...[...people.all.values()].map(p => Math.hypot(p.x - x, p.z - z)));
+      if (gap > room_) { room_ = gap; best = { x, z }; }
+    }
+    if (best) walker.place({ ...best, yaw: Math.random() * 0.8 - 0.4, pitch: -0.04 });
+  };
+  const enter = () => {
+    if (online && !kept.at) spawn();
+    page.add('inside');
+    Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw, act: null });
+    if (online) online.joined = true;
+    showPeople();
+    wake();
+    canvas.focus({ preventScroll: true });
+  };
+
+  // 分身を選ぶ（この端末に覚えておく）
+  // 入る前は、選ぶ欄に隠れない側に立つ
+  const gatePlace = () => {
+    if (camera.aspect <= 1) { Object.assign(me, { x: 0, z: -3.2, yaw: Math.PI }); return; }
+    const w = canvas.clientWidth, side = ($('gate').getBoundingClientRect().right || 0) / w;   // 欄の右から画面の端までの、まん中
+    const x = side * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * 1.85;
+    Object.assign(me, { x: -0.42 + x, z: -3.35, yaw: Math.PI - Math.atan2(x, 1.85) * 0.8 });
+  };
+  const setLook = (kind, color, hello = true) => {
+    me.kind = kind; me.color = color;
+    try { localStorage.setItem('techgare-look', `${kind}${color}`); } catch { /* 覚えられなくても使える */ }
+    [...$('kinds').children].forEach((b, i) => b.setAttribute('aria-checked', i === kind));
+    [...$('colors').children].forEach((b, i) => b.setAttribute('aria-checked', i === color));
+    if (hello) { me.pop = 0.35; people.act(me, 'w', 0.15); }
+    wake();
+  };
+  const option = (label, act) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', label); b.onclick = act;
+    return b;
+  };
+  $('kinds').replaceChildren(...KINDS.map((name, i) => { const b = option(name, () => setLook(i, me.color)); b.textContent = name; return b; }));
+  $('colors').replaceChildren(...COLORS.map(([name, hex], i) => { const b = option(name, () => setLook(me.kind, i)); b.style.setProperty('--c', hex); return b; }));
+
+  // 身ぶり
+  me.seq = Math.floor(Math.random() * 900);
+  const gesture = act => {
+    if (!inside() || editor.active || me.act) return;
+    me.seq++;
+    people.act(me, act);
+    me.last = act;
+    if (!tour.active) people.burst(walker.x - Math.sin(walker.yaw) * 1.1, 1.05, walker.z - Math.cos(walker.yaw) * 1.1, me.color, 14, 0.8);
+    wake();
+  };
+  for (const b of $('acts').children) b.onclick = () => { gesture(b.dataset.act); canvas.focus({ preventScroll: true }); };
+  addEventListener('keydown', e => {
+    if (e.code === 'KeyV' && inside() && !editor.active && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (tour.active) stopTour(); else startTour(); return; }
+    const act = { Digit1: 'w', Digit2: 'j', Digit3: 'c' }[e.code];
+    if (act && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) gesture(act);
+  });
+
+  const showPeople = () => {
+    const n = people.size + (online?.joined ? 1 : 0);
+    const text = !online ? '' : online.state === 'open' ? (botCount ? `お試しの分身 ${people.size}人` : `いま ${n}人`) : online.state === 'closed' ? 'つなぎ直しています' : 'つないでいます';
+    if ($('people').textContent !== text) $('people').textContent = text;
+    $('people').hidden = !online;
+    $('big-count').textContent = people.size;
+  };
+  const onChange = () => { showPeople(); if (!editor.active) wake(); };
 
   addEventListener('resize', resize);
   canvas.addEventListener('webglcontextrestored', draw);
@@ -228,7 +329,6 @@ async function start(kept = {}) {
   $('view-prev').onclick = () => visitNext(-1);
   $('view-next').onclick = () => visitNext(1);
   addEventListener('keydown', e => {
-    if (e.code === 'KeyV' && page.contains('inside') && !editor.active && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (tour.active) stopTour(); else startTour(); return; }
     if (!page.contains('touring') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); visitNext(e.key === 'ArrowRight' ? 1 : -1); }
     else if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) stopTour();
@@ -246,9 +346,19 @@ async function start(kept = {}) {
   };
 
   if (kept.at) walker.place(kept.at);
+  if (botCount) online = new Bots({ count: botCount, people, onChange, walkerFor: () => { const w = new Walker(walker.grid, room); w.place({ x: Math.random() * 5 - 2.5, z: Math.random() * 8 - 4.6, yaw: Math.random() * 6 }); return w; } });
+  else if (net.db) online = new Online({ db: net.db, room: net.room, bounds: room.bounds, people, onChange });
+  page.toggle('screen', SCREEN);
   resize();
-  $('progress').textContent = '準備ができました';
+  if (!inside()) gatePlace();
+  let look = null;
+  try { look = /^([0-5])([0-7])$/.exec(localStorage.getItem('techgare-look')); } catch { /* 読めないときは、でたらめに選ぶ */ }
+  setLook(look ? +look[1] : Math.random() * 6 | 0, look ? +look[2] : Math.random() * 8 | 0);
+  showPeople();
+  $('progress').textContent = online && !botCount ? '分身を選んでください。ほかの人に見えるのは、姿と位置だけです。' : '分身を選んでください。';
+  $('look').hidden = false;
   $('enter').hidden = false;
+  if (!inside()) gatePlace();
   if (kept.inside) enter();
   if (kept.draft) { applyItems(furniture, kept.draft); rebuild(); draw(); }
   if (kept.editing) setEditing(true);
@@ -263,7 +373,7 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works };
+  window.techgare = { people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works };
 
   connectLayout({
     onRemote(items) {

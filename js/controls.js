@@ -8,6 +8,7 @@ const STICK_RANGE = 46;
 const MOUSE = 0.0022;          // マウスで見回す速さ。大きくすると速い
 
 export class Controls {
+  // onLock：マウスの矢印を消して見回しているかどうかが変わったとき
   constructor(surface, stick, wake, onLock = () => {}) {
     this.surface = surface;
     this.enabled = true;
@@ -69,9 +70,10 @@ export class Controls {
       px = e.clientX; py = e.clientY;
       wake();
     });
+    // FPSと同じ見回し方。マウスの矢印を消し、動かした分だけ向きを変える
     document.addEventListener('mousemove', e => {
       if (!this.locked || !this.enabled) return;
-      if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return;   // まれに出る、飛んだ値を捨てる
+      if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return;   // ブラウザがまれに出す、飛んだ値を捨てる
       this.turnX -= e.movementX * MOUSE;
       this.turnY -= e.movementY * MOUSE;
       wake();

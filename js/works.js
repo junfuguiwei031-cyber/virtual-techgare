@@ -75,11 +75,10 @@ export class Works {
       return spot;
     });
     zone(BOOKS.x, BOOKS.y, BOOKS.z, BOOKS.w, BOOKS.h, BOOKS.d, 'books');
-    if (count) this.stand.add(...this.lights());
     this.shelf.add(this.stand);
   }
 
-  // 部屋は光の計算をしない材質なので、この明かりは作品だけを照らす
+  // くわしく見る画面用の明かり。部屋の中では、分身用の明かり（people.js）が作品も照らす
   lights() {
     const sun = new THREE.DirectionalLight(0xffffff, 2);
     sun.position.set(2, 3, 1.5);

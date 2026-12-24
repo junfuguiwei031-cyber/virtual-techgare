@@ -22,6 +22,32 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px}
 #gate p{margin:8px 0 0;color:var(--soft)}
 #gate dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:16px 0 0}
 dt{font-weight:700}dd{margin:0}
+#look{margin:14px 0 0}
+#kinds,#colors{display:grid;gap:6px}
+#kinds{grid-template-columns:repeat(6,1fr)}
+#kinds button{padding:0;border-radius:4px;background:#ece6d9;font-weight:700;font-size:14px}
+#kinds [aria-checked=true]{background:var(--ink);color:var(--paper)}
+#colors{grid-template-columns:repeat(8,1fr);margin-top:8px}
+#colors button{padding:0;border-radius:4px;background:var(--c);border:3px solid var(--paper)}
+#colors [aria-checked=true]{outline:3px solid var(--ink);outline-offset:-1px}
+#people{position:fixed;left:max(16px,env(safe-area-inset-left));top:calc(max(16px,env(safe-area-inset-top)) + 56px);margin:0;padding:3px 12px;border-radius:4px;background:rgba(35,32,27,.78);color:#fff;font-size:15px;font-weight:700;visibility:hidden}
+.inside #people{visibility:visible}.editing #people,.editing #acts{visibility:hidden!important}
+#acts{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(28px,env(safe-area-inset-bottom));display:grid;gap:8px;visibility:hidden}
+.inside #acts{visibility:visible}.touring #acts{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 72px)}
+/* 目印を見ているときは、説明のカードに重なるので出さない（1・2・3キーは使える） */
+.touring.reading #acts{visibility:hidden}
+#acts button{padding:0 16px;border-radius:4px;background:var(--paper);font-weight:700;font-size:15px}
+#acts button:active{background:var(--go);color:#fff}
+#hint-look{position:fixed;left:0;right:0;margin:auto;bottom:28px;width:fit-content;padding:5px 14px;border-radius:4px;background:rgba(35,32,27,.78);color:#fff;font-size:15px;font-weight:700;visibility:hidden;pointer-events:none}
+@media (hover:hover) and (pointer:fine){.inside:not(.touring):not(.editing):not(.quiet):not(.screen) #hint-look{visibility:visible}}
+#join{display:none}
+.screen #gate,.screen #tools,.screen #modes,.screen #people,.screen #acts,.screen #stick{display:none}
+.screen #view{cursor:none}
+.screen #join{display:flex;position:fixed;right:3vmin;bottom:3vmin;align-items:stretch;background:var(--paper);border-radius:6px;overflow:hidden}
+#join img{width:26vmin;height:26vmin;display:block}
+#join div{padding:2vmin 3vmin 2vmin 1vmin;display:flex;flex-direction:column;justify-content:center}
+#join p{margin:0;font-size:3.2vmin;font-weight:900;line-height:1.35}
+#join strong{font-size:9vmin;line-height:1.1;font-weight:900;color:var(--go);font-variant-numeric:tabular-nums}
 #enter{margin-top:20px;width:100%;min-height:52px;border-radius:4px;background:var(--go);color:#fff;font-size:18px;font-weight:700}
 .touch{display:none}
 #stick,#tools,#panel,#modes,#views{position:fixed;visibility:hidden}
@@ -73,9 +99,11 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
 #stick i{width:54px;height:54px;border-radius:50%;background:var(--paper)}
 @media (any-pointer:coarse){.inside #stick{visibility:visible}}
 @media (pointer:coarse){.touch{display:block}.keys{display:none}}
-@media (max-height:460px){#gate{padding:16px 20px;bottom:12px}#gate h1{font-size:26px}#gate dl{margin-top:8px}#enter{margin-top:12px;min-height:44px}}
-#hint-look{position:fixed;left:0;right:0;margin:auto;bottom:28px;width:fit-content;padding:5px 14px;border-radius:4px;background:rgba(35,32,27,.78);color:#fff;font-size:15px;font-weight:700;visibility:hidden;pointer-events:none}
-@media (hover:hover) and (pointer:fine){.inside:not(.touring):not(.editing):not(.quiet) #hint-look{visibility:visible}}
+@media (max-height:460px){#gate{padding:12px 18px;bottom:10px}#gate dl{display:none}#look{margin-top:8px}#gate h1{font-size:26px}#gate dl{margin-top:8px}#enter{margin-top:12px;min-height:44px}}
+@media (max-width:400px){#gate{padding:16px 18px 18px;right:12px;left:12px;bottom:12px}#gate h1{font-size:27px}#kinds{gap:4px}#kinds button{font-size:12.5px;white-space:nowrap}#gate dl{margin-top:8px}#enter{margin-top:14px}}
+@media (max-width:640px) and (max-height:700px){#gate dl{display:none}}
+/* スマホで歩くとき、作品のボタンと身ぶりのボタンが重ならないようにする */
+@media (any-pointer:coarse){body:not(.touring):has(#works-bar:not([hidden])) #acts{visibility:hidden}}
 </style>
 <link rel="stylesheet" href="css/works.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
@@ -91,9 +119,16 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
     <dt>歩く</dt><dd><span class="keys">W A S D キー（Shiftで速く）</span><span class="touch">左下の丸を動かす</span></dd>
     <dt>見回す</dt><dd><span class="keys">マウスを動かす（Escで終わる）</span><span class="touch">画面を指でなぞる</span></dd>
   </dl>
+ <div id="look" hidden>
+    <div id="kinds" role="radiogroup" aria-label="分身の種類"></div>
+    <div id="colors" role="radiogroup" aria-label="分身の色"></div>
+  </div>
   <button id="enter" type="button" hidden>中に入る</button>
 </main>
+<p id="people" hidden></p>
+<div id="acts" role="group" aria-label="身ぶり"><button type="button" data-act="w">手をふる</button><button type="button" data-act="j">ジャンプ</button><button type="button" data-act="c">はくしゅ</button></div>
 <p id="hint-look"></p>
+<aside id="join"><img src="qr.svg" alt="参加用のQRコード"><div><p>スマホで入れます</p><p>いま <strong id="big-count">0</strong> 人</p></div></aside>
 <div id="stick" aria-hidden="true"><i></i></div>
 <div id="modes" role="group" aria-label="見方の切り替え"><button id="mode-walk" type="button" aria-pressed="true">歩く</button><button id="mode-tour" type="button" aria-pressed="false">視点を選ぶ</button></div>
 <nav id="views" aria-label="見る場所"><button id="view-prev" type="button" aria-label="前の場所">‹</button><div id="view-list"></div><button id="view-next" type="button" aria-label="次の場所">›</button></nav>
