@@ -93,7 +93,13 @@ async function start(kept = {}) {
   // 作品の展示（棚の上の作品と本）。読めないときも、部屋はそのまま使える
   const works = new Works({
     furniture, canvas, camera, sign: 'sign_works', calm: tour.calm,
-    ready: () => page.contains('inside') && !editor.active && !tour.move, pause: () => controls.release(), redraw: () => wake()
+    ready: () => page.contains('inside') && !editor.active && !tour.move, locked: () => controls.locked, redraw: () => wake(),
+    // 作品を見ているあいだは、歩く操作を止めてマウスの矢印を戻す。返した関数で、とじたときに元へ戻す
+    pause: () => {
+      const was = controls.locked;
+      controls.release(); controls.free(); controls.enabled = false;
+      return () => { controls.enabled = !editor.active && !tour.active; if (was) controls.capture({ pointerType: 'mouse' }); };
+    }
   });
   works.open('works.json').then(() => wake()).catch(error => console.warn('works', error));
   const showViews = () => {

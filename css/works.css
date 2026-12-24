@@ -2,6 +2,12 @@
 .inside #works-bar{visibility:visible}.editing #works-bar{visibility:hidden!important}
 .touring #works-bar{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 68px)}
 #works-bar button{padding:0 16px;border-radius:4px;background:var(--go);color:#fff;font-weight:700;font-size:15px;white-space:nowrap}
+#works-bar kbd{margin-left:8px;padding:1px 7px;border-radius:3px;background:rgba(255,255,255,.24);font:inherit;font-size:13px}
+#works-aim{position:fixed;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;border:2px solid var(--ink);visibility:hidden;pointer-events:none}
+#works-aim.on{width:22px;height:22px;margin:-11px;background:rgba(200,69,43,.35);border:3px solid var(--go)}
+.inside #works-aim{visibility:visible}
+/* マウスで歩くときは、下に出る案内の上に置く */
+@media (hover:hover) and (pointer:fine){body:not(.touring) #works-bar{bottom:78px}}
 /* 指で歩くときは、左下の丸をよけて右下に縦に並べる */
 @media (any-pointer:coarse){body:not(.touring) #works-bar{left:auto;right:max(16px,env(safe-area-inset-right));margin:0;flex-direction:column}}
 #works{width:min(880px,calc(100% - 24px));max-width:none;max-height:calc(100% - 24px);padding:0;border:0;border-radius:6px;background:var(--paper);color:var(--ink);overflow:auto;overscroll-behavior:contain}

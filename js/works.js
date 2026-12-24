@@ -24,8 +24,8 @@ function readLink(v) {
 }
 
 export class Works {
-  constructor({ furniture, sign, canvas, camera, calm, ready, pause, redraw }) {
-    Object.assign(this, { furniture, sign, canvas, camera, calm, ready, pause, redraw });
+  constructor({ furniture, sign, canvas, camera, calm, ready, locked, pause, redraw }) {
+    Object.assign(this, { furniture, sign, canvas, camera, calm, ready, locked, pause, redraw });
     this.list = [];
     this.books = {};
     this.models = new Map();
@@ -91,17 +91,23 @@ export class Works {
     this.bar.id = 'works-bar';
     this.bar.setAttribute('role', 'group');
     this.bar.setAttribute('aria-label', '作品の展示');
-    const add = (label, act) => {
+    const add = (label, key, act) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = label;
+      const hint = document.createElement('kbd');
+      hint.className = 'keys';
+      hint.textContent = key;
+      b.append(label, hint);
       b.onclick = act;
       this.bar.append(b);
     };
-    if (this.list.length) add('作品を見る', () => this.show(0));
-    add('本を開く', () => this.show('books'));
+    if (this.list.length) add('作品を見る', 'F', () => this.show(0));
+    add('本を開く', 'B', () => this.show('books'));
     this.bar.hidden = true;
-    document.body.append(this.bar);
+    this.aim = document.createElement('i');      // マウスの矢印が消えているときの、画面の中央の印
+    this.aim.id = 'works-aim';
+    this.aim.hidden = true;
+    document.body.append(this.bar, this.aim);
   }
 
   makeDialog() {
@@ -115,7 +121,7 @@ export class Works {
     $('prev').onclick = () => this.show((this.index + this.list.length - 1) % this.list.length);
     $('next').onclick = () => this.show((this.index + 1) % this.list.length);
     box.addEventListener('click', e => { if (e.target === box) box.close(); });
-    box.addEventListener('close', () => { cancelAnimationFrame(this.frame); this.frame = 0; });
+    box.addEventListener('close', () => { cancelAnimationFrame(this.frame); this.frame = 0; this.resume?.(); this.resume = null; });
     // 開いているあいだ、部屋を歩く操作にキーを渡さない
     box.addEventListener('keydown', e => {
       e.stopPropagation();
@@ -141,17 +147,31 @@ export class Works {
   // 見回すドラッグと区別し、ほとんど動かさずに押したときだけ開く
   listen() {
     let down = null;
-    this.canvas.addEventListener('pointerdown', e => { down = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() }; });
+    this.canvas.addEventListener('pointerdown', e => { down = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), locked: this.locked() }; });
     this.canvas.addEventListener('pointerup', e => {
       const d = down;
       down = null;
       if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || performance.now() - d.at > 500) return;
-      const hit = this.pick(e);
+      const hit = this.pick(d.locked ? this.center() : e);
       if (hit !== null) this.show(hit);
     });
-    this.canvas.addEventListener('pointermove', e => {
-      if (e.pointerType === 'mouse' && !e.buttons) this.canvas.style.cursor = this.close && this.pick(e) !== null ? 'pointer' : '';
+    document.addEventListener('pointerlockchange', () => this.showAim());
+    addEventListener('keydown', e => {
+      if (!this.close || !this.ready() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'KeyB') this.show('books');
+      else if (e.code === 'KeyF') { const hit = this.locked() ? this.pick(this.center()) : null; if (hit !== null || this.list.length) this.show(hit ?? 0); }
     });
+    this.canvas.addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse' && !e.buttons && !this.locked()) this.canvas.style.cursor = this.close && this.pick(e) !== null ? 'pointer' : '';
+    });
+  }
+
+  // 矢印が消えているときは、画面の中央にある物を調べる
+  center() { const r = this.canvas.getBoundingClientRect(); return { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; }
+
+  showAim() {
+    this.aim.hidden = !this.close || !this.locked();
+    if (!this.aim.hidden) this.aim.classList.toggle('on', this.pick(this.center()) !== null);
   }
 
   pick(e) {
@@ -174,6 +194,7 @@ export class Works {
     this.close = this.shelf.visible && here;
     this.bar.hidden = !this.close;
     if (!this.close) this.canvas.style.cursor = '';
+    this.showAim();
     if (this.shelf.visible && (here || d < LOAD) && !this.filled) this.fill();
   }
 
@@ -208,7 +229,7 @@ export class Works {
   show(index) {
     const $ = this.$, books = index === 'books', w = books ? this.books : this.list[index];
     this.index = index;
-    this.pause();
+    if (!this.box.open) this.resume = this.pause();
     this.box.classList.toggle('books', books);
     $('tag').textContent = books ? '本棚' : w.status;
     this.box.querySelector('h2').textContent = w.title;
