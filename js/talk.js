@@ -65,7 +65,7 @@ const browserId = () => {
 const CSS = `
 /* 作品の展示のボタン（css/works.css）と重ならないようにする */
 @media (any-pointer:coarse){body:not(.touring) #works-bar{bottom:calc(max(28px,env(safe-area-inset-bottom)) + 112px)}}
-@media (max-width:640px){.touring #works-bar{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 124px)}}
+@media (max-width:640px){.touring #works-bar{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 182px)}}
 body:has(#talk-list:not([hidden])) #works-bar{visibility:hidden}
 /* 身ぶりのボタンは、マスコットのボタンの上に置く。会話の一覧を開いているあいだは隠す */
 #acts{bottom:calc(max(28px,env(safe-area-inset-bottom)) + 112px)}.touring #acts{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 182px)}
@@ -229,6 +229,7 @@ export class Talk {
   }
 
   build() {
+    this.touch = matchMedia('(any-pointer: coarse)');
     document.head.append(el('style', { textContent: CSS }));
     // 頭の上の吹き出し（マスコットの位置に合わせて動く）
     this.who = el('p', { className: 'talk-who' });
@@ -534,7 +535,8 @@ export class Talk {
     this.badge.textContent = this.unread > 9 ? '9+' : this.unread;
     this.badge.hidden = !this.unread;
     this.listBtn.setAttribute('aria-label', this.unread ? `会話の一覧（新しい会話 ${this.unread}件）` : '会話の一覧');
-    this.open.hidden = !(this.near && this.online && this.conn) || !this.form.hidden;
+    // スマホなどのタッチ画面では、離れていても話しかけられる。キーボードとマウスだけのPCでは、近くにいるときだけ
+    this.open.hidden = !((this.near || this.touch.matches) && this.online && this.conn) || !this.form.hidden;
   }
 
   // 3Dを描くたびに呼ぶ。近いか、見えているかを調べ、吹き出しをマスコットの頭の上に置く
