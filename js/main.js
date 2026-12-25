@@ -19,7 +19,7 @@ const params = new URLSearchParams(location.search), SCREEN = params.has('screen
 
 // 3Dの中の文字は画像として描くので、先に書体を読んでおく（遅いときは待たない）
 function loadFonts(text) {
-  const letters = `${text}活動の掲示板次の予定ゲームの壁作品の展示提案ポスト準備中`;
+  const letters = [...new Set(`${text}活動の掲示板次の予定ゲームの壁作品の展示提案ポスト準備中最新押すと全文古い件へ戻る〜`)].join('');
   const all = ['500', '700', '900'].map(w => document.fonts.load(`${w} 40px "Zen Kaku Gothic New"`, letters));
   return Promise.race([Promise.all(all).catch(() => {}), new Promise(done => setTimeout(done, 1800))]);
 }
@@ -148,7 +148,7 @@ async function start(kept = {}) {
   // 活動の掲示板（真ん中の机のノートPCと、浮かぶ板）。「視点を選ぶ」では、部屋全体の次に並べる
   const desk = furniture.get('white_table_01');
   if (desk) {
-    board = new Hologram({ world, table: desk, items: news, furniture, canvas, camera, calm, ready, pause, locked: () => controls.locked, say: text => { $('info-text').textContent = text; } });
+    board = new Hologram({ world, table: desk, items: news, furniture, canvas, camera, calm, ready, pause, redraw: () => wake(), locked: () => controls.locked, say: text => { $('info-text').textContent = text; } });
     const list_ = tour.list.bind(tour);
     tour.list = () => { const view = board.view(tour.fov, room.bounds, (x, z) => walker.grid.isFree(x, z)), all = list_(); if (view) all.splice(1, 0, view); return all; };
   }

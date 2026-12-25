@@ -10,6 +10,13 @@ const SMALL = [1.0, 0.6], BIG = [1.7, 1.05];   // 板の大きさ（m）。閉�
 const LIFT = 0.08;                             // 机から板の下端までの高さ（m）
 const HINGE = -0.17, LEAN = 0.24, LID = 0.38;  // ノートPCの画面の付け根の位置、倒す角度、高さ
 const CYAN = '#7FEBFF', RED = '#FF5A6E', PURPLE = '#B06BFF', WHITE = '#F4FAFF';
+// ウィンドウの置き場所。[横, 高さ, 手前へ, 大きさ, 濃さ]。前の3つに並ぶのは最新が右（縦長の画面では上）で、
+// 送ると1つずつ次の場所へ移る。前の3つの外は、半透明で後ろに控える場所と、その先の見えない場所
+const FIRST = -2;                              // 下の並びの、最初の場所の番号。0が最新側、2が古い側
+const PLACES = {
+  wide: { size: [0.52, 0.52], at: [[0.1, 0.72, 0.01, 0.5, 0], [0.27, 0.73, 0.016, 0.62, 0.5], [0.503, 0.485, 0.055, 1, 1], [0, 0.445, 0.08, 1, 1], [-0.503, 0.5, 0.045, 1, 1], [-0.26, 0.72, 0.016, 0.62, 0.5], [-0.1, 0.72, 0.01, 0.5, 0]] },
+  tall: { size: [1.5, 0.21], at: [[0, 0.75, 0.01, 0.88, 0], [0, 0.765, 0.016, 0.93, 0.5], [-0.025, 0.72, 0.045, 1, 1], [0.025, 0.525, 0.07, 1, 1], [-0.015, 0.33, 0.095, 1, 1], [0, 0.265, 0.016, 0.93, 0.5], [0, 0.28, 0.01, 0.88, 0]] }
+};
 const KINDS = { 学び舎: CYAN, 会議: PURPLE, 開発: CYAN, イベント: RED };
 const FONT = '"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif';
 
@@ -18,13 +25,13 @@ const span = (t, a, b) => { const u = clamp((t - a) / (b - a)); return 1 - (1 - 
 const cut = (v, max) => (typeof v === 'string' ? [...v.trim()].slice(0, max).join('') : '');
 const dateText = d => { const [y, m, day] = d.split('-'); return `${y}年${+m}月${+day}日`; };
 
-// 公開してよいものだけを、新しい順に3件
+// 公開してよいものだけを、新しい順に
 export function readActivities(data) {
   return (Array.isArray(data?.items) ? data.items : [])
     .filter(v => v?.public === true && KINDS[v.kind] && /^\d{4}-\d{2}-\d{2}$/.test(v.date))
     .map(v => ({ id: cut(v.id, 60), date: v.date, kind: v.kind, title: cut(v.title, 20), body: cut(v.body, 120) }))
     .filter(v => v.title)
-    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 // ---- 絵。長さは 1mm = 1 で描く ----
@@ -166,9 +173,9 @@ function paintWindow(g, w, h, color, bar, solid) {
   g.stroke(line([w - 104, y + r * 0.6], [w - 88, y + r * 0.6])); g.strokeRect(w - 72, y - r, r * 2, r * 2);
   g.strokeStyle = RED; g.stroke(line([w - 38, y - r], [w - 38 + r * 2, y + r])); g.stroke(line([w - 38 + r * 2, y - r], [w - 38, y + r]));
 }
-function paintCard(item, wide) {
+function paintCard(item, wide, first) {
   return (g, w, h) => {
-    const color = KINDS[item.kind], bar = wide ? 58 : 64, x = wide ? 48 : 34, max = w - x * 2;
+    const color = KINDS[item.kind], bar = wide ? 58 : 56, x = wide ? 48 : 34, max = w - x * 2;
     paintWindow(g, w, h, color, bar, 0.88);
     g.textBaseline = 'middle';
     g.font = `900 ${wide ? 32 : 38}px ${FONT}`;
@@ -176,6 +183,10 @@ function paintCard(item, wide) {
     g.fillStyle = color; g.fill(round(22, 10, tag + 32, bar - 20, 10));
     g.fillStyle = '#0a1330'; g.fillText(item.kind, 38, bar / 2 + 2);
     g.fillStyle = WHITE; g.font = `700 ${wide ? 28 : 36}px ${FONT}`; g.fillText(item.date.slice(5).replace('-', '/'), tag + 74, bar / 2 + 2);
+    if (first) {
+      g.fillStyle = RED; g.fill(round(w / 2 + 52, 12, 76, bar - 24, 8));
+      g.fillStyle = '#fff'; g.font = `900 28px ${FONT}`; g.fillText('最新', w / 2 + 62, bar / 2 + 2); g.fillStyle = WHITE;
+    }
     g.shadowColor = 'rgba(127,235,255,.6)';
     if (!wide) { fitFont(g, item.title, 76, max, 900); g.blur(10); g.fillText(item.title, x, bar + (h - bar) / 2 + 2); return; }
     g.textBaseline = 'top';
@@ -199,6 +210,22 @@ const paintDecor = color => (g, w, h) => {
   paintWindow(g, w, h, color, 40, 0.5);
   neon(g, ring(w / 2, h / 2 + 20, Math.min(w, h) * 0.2), color, 4, 12);
   for (const s of [-1, 1]) neon(g, line([w / 2 + s * 24, h / 2 + 20], [w / 2 + s * w * 0.36, h / 2 + 20]), color, 3, 9);
+};
+// 板の下に並ぶボタンと、何件目かの表示。まわりの EDGE は、光がにじむ分と、押しやすくするための余白
+const EDGE = 25;
+const paintButton = (text, color, size) => (g, W, H) => {
+  g.translate(EDGE, EDGE);
+  const w = W - EDGE * 2, h = H - EDGE * 2;
+  g.fillStyle = 'rgba(10,20,50,.94)'; g.fill(bevel(0, 0, w, h, 22));
+  neon(g, bevel(3, 3, w - 6, h - 6, 20), color, 5, 18);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = WHITE; g.shadowColor = color; g.blur(10);
+  fitFont(g, text, size, w - 30, 900); g.fillText(text, w / 2, h / 2 + 3);
+};
+const paintCount = (text, back, size) => (g, W, H) => {
+  g.fillStyle = 'rgba(10,20,50,.94)'; g.fill(bevel(EDGE, EDGE - 6, W - EDGE * 2, H - EDGE * 2 + 12, 18));      // 後ろの赤い線と重ならないように
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = WHITE; g.shadowColor = CYAN; g.blur(8);
+  fitFont(g, text, size, W - 30, 700); g.fillText(text, W / 2, back ? H * 0.36 : H / 2);
+  if (back) { fitFont(g, '最新へ戻る', size * 0.86, W - 30, 900); g.fillStyle = CYAN; g.fillText('最新へ戻る', W / 2, H * 0.7); }
 };
 function paintNews(item) {
   return (g, w, h) => {
@@ -273,6 +300,8 @@ export class Hologram {
   constructor({ world, table, items, canvas, camera, furniture, calm, ready, locked, pause, redraw, say }) {
     Object.assign(this, { table, items, canvas, camera, furniture, calm, ready, locked, pause, redraw, say });
     this.t = 0; this.dim = 0; this.open = false; this.clock = 0; this.sets = {};
+    this.shift = this.to = 0;                  // いくつ古いほうへ送ったか。今の位置と、行き先
+    this.last = Math.max(0, items.length - 3);
     this.group = new THREE.Group();            // 机の子にすると、歩ける場所の計算に入ってしまうので、部屋に直接置いて机に合わせる
     this.group.name = 'activity-board';
     world.add(this.group);
@@ -335,30 +364,80 @@ export class Hologram {
     this.beam = this.add(this.group, beam, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }), 11.5);
   }
 
-  // カードは、横長の画面では3枚を横に、縦長では縦に、少しずつ重ねて並べる。重なるのは文字のない端だけ
+  // ウィンドウの入れ物。横長の画面では3枚を横に、縦長では縦に、少しずつ重ねて並べる。重なるのは文字のない端だけ
   cards(wide) {
     const key = wide ? 'wide' : 'tall';
     if (this.sets[key]) return this.sets[key];
-    const set = new THREE.Group();
-    set.userData = { cards: [], decor: [] };
+    const set = new THREE.Group(), [w, h] = PLACES[key].size;
+    set.userData = { key, wide, cards: new Map(), decor: [], nav: [], geometry: new THREE.PlaneGeometry(w, h) };
     this.group.add(set);
-    const list = this.items.length ? this.items : [null];
-    const spots = !this.items.length ? [[0, 0.46, 0.05, 0.8, 0.42]]
-      : wide ? [[-0.503, 0.49, 0.045, 0.52, 0.55], [0, 0.425, 0.08, 0.52, 0.55], [0.503, 0.475, 0.055, 0.52, 0.55]]
-        : [[-0.025, 0.715, 0.045, 1.5, 0.255], [0.025, 0.472, 0.07, 1.5, 0.255], [-0.015, 0.229, 0.095, 1.5, 0.255]];
-    const order = wide ? [16, 18, 17] : [16, 17, 18];
-    list.forEach((item, i) => {
-      const [x, y, z, w, h] = spots[i], m = this.add(set, new THREE.PlaneGeometry(w, h), flat(picture(w * 1000, h * 1000, 1200, item ? paintCard(item, wide) : paintBlank)), order[i]);
-      m.userData = { x, y: y + LIFT, z, item, late: 0.36 + i * 0.08 };
-      set.userData.cards.push(m);
-    });
-    const back = wide ? [[-0.24, 0.72, 0.4, 0.26, PURPLE], [0.27, 0.74, 0.36, 0.24, CYAN], [0.25, 0.2, 0.38, 0.22, PURPLE]] : [[-0.55, 0.62, 0.42, 0.3, PURPLE], [0.56, 0.36, 0.42, 0.32, CYAN]];
-    back.forEach(([x, y, w, h, color], i) => {
-      const m = this.add(set, new THREE.PlaneGeometry(w, h), flat(picture(w * 1000, h * 1000, 700, paintDecor(color))), 13);
-      m.userData = { x, y: y + LIFT, z: 0.014 + i * 0.005, late: 0.3 };
+    if (!this.items.length) {
+      const m = this.add(set, new THREE.PlaneGeometry(0.8, 0.42), flat(picture(800, 420, 1200, paintBlank)), 16);
+      m.userData = { x: 0, y: 0.46, z: 0.05, late: 0.36, alpha: 1 };
+      set.userData.decor.push(m);
+    }
+    if (this.last) this.makeNav(set);
+    else (wide ? [[-0.24, 0.72, 0.4, 0.26, PURPLE], [0.27, 0.74, 0.36, 0.24, CYAN], [0.25, 0.2, 0.38, 0.22, PURPLE]] : [[-0.55, 0.62, 0.42, 0.3, PURPLE], [0.56, 0.36, 0.42, 0.32, CYAN]]).forEach(([x, y, dw, dh, color], i) => {
+      const m = this.add(set, new THREE.PlaneGeometry(dw, dh), flat(picture(dw * 1000, dh * 1000, 700, paintDecor(color))), 13);
+      m.userData = { x, y, z: 0.014 + i * 0.005, late: 0.3, alpha: 0.55 };
       set.userData.decor.push(m);
     });
     return (this.sets[key] = set);
+  }
+
+  // 件数が増えても重くならないよう、今の場所の前後にあるウィンドウだけを作り、離れたものは片づける
+  fill(set) {
+    const { cards, wide, key, geometry } = set.userData, [w, h] = PLACES[key].size;
+    for (const [i, m] of cards) if (i < this.shift - 4 || i > this.shift + 7) {
+      m.material.map.dispose(); m.material.dispose(); set.remove(m); cards.delete(i);
+    }
+    for (let i = Math.max(0, Math.ceil(this.shift + FIRST)); i <= Math.min(this.items.length - 1, this.shift + 4); i++) {
+      if (cards.has(i)) continue;
+      const m = this.add(set, geometry, flat(picture(w * 1000, h * 1000, 1200, paintCard(this.items[i], wide, i === 0))));
+      m.userData = { item: this.items[i] };
+      this.renderer?.initTexture(m.material.map);
+      cards.set(i, m);
+    }
+  }
+
+  // 左のボタンで新しいほうへ、右のボタンで古いほうへ送る。まん中は何件目かの表示で、押すと最新へ戻る
+  makeNav(set) {
+    const { wide, nav } = set.userData, size = wide ? 46 : 64, [w, h, x, middle] = wide ? [0.37, 0.15, 0.39, 0.38] : [0.52, 0.2, 0.56, 0.6], e = EDGE;
+    const put = (dw, dx, paint, data) => {
+      const m = this.add(set, new THREE.PlaneGeometry(dw, h), flat(picture(dw * 1000, h * 1000, wide ? 1400 : 1000, paint)), 19);
+      m.userData = { x: dx, y: 0.1, z: 0.06, late: 0.5, ...data };
+      nav.push(m);
+      return m;
+    };
+    put(w, -x, paintButton('‹ 新しい', CYAN, size), { by: -1 });
+    put(w, x, paintButton('古い ›', CYAN, size), { by: 1 });
+    set.userData.count = put(middle, 0, () => {}, { by: 0, size: [middle * 1000, h * 1000, size * 0.8] });
+  }
+
+  // 何件目かの表示を、送った先に合わせて書きなおす
+  count(set) {
+    const m = set.userData.count;
+    if (!m || m.userData.at === this.to) return;
+    m.userData.at = this.to;
+    const [w, h, size] = m.userData.size;
+    m.material.map.dispose();
+    m.material.map = picture(w, h, set.userData.wide ? 1400 : 1000, paintCount(`${this.to + 1}〜${this.to + 3} / 全${this.items.length}件`, this.to > 0, size));
+  }
+
+  // by だけ送る。0 は最新へ戻る
+  slide(by) {
+    const to = by ? Math.max(0, Math.min(this.last, this.to + by)) : 0;
+    if (to === this.to) return;
+    // 遠くから最新へ戻るときは、途中を全部通らず、近くから滑りこませる
+    if (!by && this.shift > 6) this.shift = 6;
+    this.to = to;
+    this.tell();
+    this.redraw();
+  }
+
+  tell() {
+    const list = this.items.slice(this.to, this.to + 3);
+    this.say(`${NAME}。${list.length ? `全${this.items.length}件。${list.map(v => `${v.kind}。${v.title}。${v.body}`).join(' ')}` : '準備中'}`);
   }
 
   // 専用の視点で部屋を暗く見せる面。板の後ろの壁に、床と天井の分をつなげて、境目が見えないようにする
@@ -406,8 +485,8 @@ export class Hologram {
       const d = down;
       down = null;
       if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || performance.now() - d.at > 500) return;
-      const item = this.pick(d.locked ? this.center() : e);
-      if (item) this.show(item);
+      const hit = this.pick(d.locked ? this.center() : e);
+      if (hit?.item) this.show(hit.item); else if (hit) this.slide(hit.by);
     });
     this.canvas.addEventListener('pointermove', e => {
       if (e.pointerType !== 'mouse' || e.buttons || this.locked()) return;
@@ -428,10 +507,14 @@ export class Hologram {
     if (!this.open || this.t < TIME * 0.7 || !this.group.visible || !this.ready()) return null;
     const r = this.canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), this.camera);
-    const hit = ray.intersectObjects(this.set.userData.cards, false)[0];
+    const { cards, nav } = this.set.userData, able = m => m.visible && m.material.opacity > 0.1 && !(m.userData.by === 0 && !this.to) && !m.userData.off;
+    const hit = ray.intersectObjects([...nav, ...cards.values()].filter(able), false)[0];
     if (!hit) return null;
     const front = ray.intersectObjects([...this.furniture.values()].filter(f => f.visible), false)[0];
-    return front && front.distance < hit.distance ? null : hit.object.userData.item;
+    if (front && front.distance < hit.distance) return null;
+    const { item, by, spot } = hit.object.userData;
+    // 後ろに控えている半透明のウィンドウを押したときは、そちらを前へ出す
+    return !item ? { by } : spot < -0.5 ? { by: -1 } : spot > 2.5 ? { by: 1 } : { item };
   }
 
   // 机の今の位置と向きに合わせる
@@ -468,13 +551,13 @@ export class Hologram {
   }
 
   // 模様替えのときなど、すぐに閉じた形へ戻す
-  rest() { this.t = this.dim = 0; this.setOpen(false); this.place(); }
+  rest() { this.t = this.dim = this.shift = this.to = 0; this.setOpen(false); this.place(); }
 
   setOpen(on) {
     if (on === this.open) return;
     this.open = on;
     if (!on) { this.canvas.style.cursor = ''; this.over = false; }
-    this.say(on ? `${NAME}。${this.items.length ? this.items.map(v => `${v.kind}。${v.title}。${v.body}`).join(' ') : '準備中'}` : '');
+    if (on) this.tell(); else this.say('');
   }
 
   // view：専用の視点なら 'on'、ほかの視点なら 'off'、歩いているときは null
@@ -487,15 +570,22 @@ export class Hologram {
     if (this.t !== goal) this.t = this.calm.matches ? goal : this.open ? Math.min(goal, this.t + dt) : Math.max(0, this.t - dt * SHUT);
     if (this.dim !== dark) this.dim = this.calm.matches ? dark : dark ? Math.min(1, this.dim + dt / DIM_TIME) : Math.max(0, this.dim - dt / DIM_TIME);
     this.clock = Math.floor(performance.now() / 1000 * GLOW) / GLOW;
-    if (this.t > 0 && this.set !== this.cards(wide)) this.set = this.cards(wide);
+    if (!this.t) this.shift = this.to = 0;       // 閉じたら、次は最新から
+    if (this.shift !== this.to) {
+      this.shift += (this.to - this.shift) * (this.calm.matches ? 1 : 1 - Math.exp(-dt * 9));
+      if (Math.abs(this.to - this.shift) < 0.003) this.shift = this.to;
+    }
+    if (this.t > 0) { this.set = this.cards(wide); this.fill(this.set); this.count(this.set); }
     this.place();
-    if (this.t !== goal || this.dim !== dark) return 2;
+    if (this.t !== goal || this.dim !== dark || this.shift !== this.to) return 2;
     return this.open && !this.calm.matches ? 1 : 0;
   }
 
   // 初めて開くときに引っかからないよう、部屋を読みこむあいだに、絵と描き方を用意しておく
   warm(renderer, scene) {
-    this.cards(this.camera.aspect > 1);
+    this.renderer = renderer;
+    const set = this.cards(this.camera.aspect > 1);
+    this.fill(set); this.count(set);
     this.group.traverse(o => { for (const m of [o.material].flat()) { const map = m?.map || m?.uniforms?.map.value; if (map) renderer.initTexture(map); } });
     renderer.compile(this.group, this.camera, scene);
     this.place();
@@ -526,12 +616,27 @@ export class Hologram {
     this.shade.visible = this.deskShade.visible = this.dim > 0;
     for (const set of Object.values(this.sets)) {
       set.visible = set === this.set && all > 0;
-      for (const m of [...set.userData.decor, ...set.userData.cards]) {
-        const d = m.userData, k = span(t, d.late, d.late + 0.24);
-        m.visible = k > 0;
-        m.material.opacity = d.item === undefined ? k * 0.55 : k;
-        m.position.set(d.x * mix(0.8, 1, k), mix(LIFT + 0.4, d.y, k), mix(-0.03, d.z, k));
-        m.scale.setScalar(mix(0.7, 1, k));
+      const { cards, decor, nav, key } = set.userData, at = PLACES[key].at, few = this.items.length === 1 ? 1 : 0;
+      const show = (m, x, y, z, late, scale, alpha) => {
+        const k = span(t, late, late + 0.24);
+        m.visible = k * alpha > 0;
+        m.material.opacity = k * alpha;
+        m.position.set(x * mix(0.8, 1, k), LIFT + mix(0.4, y, k), mix(-0.03, z, k));
+        m.scale.setScalar(scale * mix(0.7, 1, k));
+      };
+      for (const m of decor) { const d = m.userData; show(m, d.x, d.y, d.z, d.late, 1, d.alpha); }
+      for (const m of nav) {
+        const d = m.userData;
+        d.off = d.by < 0 ? this.to === 0 : d.by > 0 && this.to === this.last;       // その先がないときは、暗くして押せなくする
+        m.material.color.setScalar(d.off ? 0.35 : 1);
+        show(m, d.x, d.y, d.z, d.late, 1, 1);
+      }
+      for (const [i, m] of cards) {
+        // 隣り合う2つの場所のあいだを、送りぐあいに合わせて動かす
+        const spot = i - this.shift + few, f = Math.max(0, Math.min(at.length - 1, spot - FIRST)), a = at[Math.floor(f)], b = at[Math.ceil(f)], v = a.map((n, j) => mix(n, b[j], f % 1));
+        m.userData.spot = spot;
+        m.renderOrder = v[2] < 0.03 ? 13 + v[2] : 16 + v[2] * 20;                       // 手前のものほど、あとに描く
+        show(m, v[0], v[1], v[2], spot < -0.5 || spot > 2.5 ? 0.3 : 0.36 + (set.userData.wide ? 2 - spot : spot) * 0.08, v[3], v[4]);
       }
     }
   }
