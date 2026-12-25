@@ -25,6 +25,9 @@ function loadFonts(text) {
 }
 
 async function start(kept = {}) {
+  // ?mascot のときは、会話の部分を先に読み込む（招待リンクの # を、部屋を読み込む前にアドレス欄から消すため）
+  const talkLoad = new URLSearchParams(location.search).has('mascot') ? import('./talk.js') : null;
+  talkLoad?.catch(() => {});
   const room = await (await fetch('room.json')).json();
   const info = await (await fetch(room.info)).json();
   const net = await (await fetch('online.json')).json();
@@ -40,7 +43,11 @@ async function start(kept = {}) {
 
   const { scene: model, furniture, list, ceiling } = await loadRoom(room, size => { $('progress').textContent = `部屋を読み込んでいます ${(size / 1048576).toFixed(1)}MB`; });
   world.add(model);
-  const walker = new Walker(buildGrid(model, room), room);
+  // ?mascot のときだけ、マスコットを部屋の真ん中に出す（人は台ごと通り抜けられない）
+  const mascot = new URLSearchParams(location.search).has('mascot') ? new (await import('./mascot.js')).Mascot({ world, x: 0, z: 0, calm: matchMedia('(prefers-reduced-motion: reduce)') }) : null;
+  const Talk = mascot && (await talkLoad).Talk;
+  const walkGrid = () => (mascot ? mascot.block(buildGrid(model, room)) : buildGrid(model, room));
+  const walker = new Walker(walkGrid(), room);
 
   // みんなの分身
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -55,7 +62,7 @@ async function start(kept = {}) {
   };
 
   // 動きがあるときだけ描き、スマホの電池を節約する
-  let running = false, last = 0, baseFov = 65, board = null, glow = 0;
+  let running = false, last = 0, baseFov = 65, board = null, later = 0;
   const draw = () => {
     board?.follow();
     if (editor.active) { editor.look(); renderer.render(world, editor.camera); return; }
@@ -97,12 +104,16 @@ async function start(kept = {}) {
     people.clear = !SCREEN && !inside() ? 2.7 : tour.active && tour.current !== 'all' ? 1.35 : 0.8;   // 目印を見るときは、手前の人で隠れないようにする
     const crowd = people.step(dt);
     if (!people.showMe && me.act) { people.pose(me, 0); hideLast(); }
+    const wait = mascot ? mascot.step(now, tour.active ? tour.eye : walker, camera) : 0;
     draw();
+    talk?.frame();
     if (busy || crowd === 2 || me.act) requestAnimationFrame(tick);
     else if (crowd === 1) setTimeout(() => requestAnimationFrame(tick), 55);   // 呼吸だけのときは、描く回数を減らす
     else {
       running = false;
-      if (shine === 1) { clearTimeout(glow); glow = setTimeout(wake, 70); }      // 掲示板の光のゆらぎ。1秒に15回まで
+      // 掲示板の光のゆらぎ（1秒に15回まで）や、マスコットだけが動いているときは、間をあけて描く
+      const rest = Math.min(shine === 1 ? 70 : Infinity, wait || Infinity);
+      if (rest < Infinity) { clearTimeout(later); later = setTimeout(wake, rest); }
     }
   };
   const hideLast = () => { for (const m of people.meshes) if (m.count) m.count -= m === people.arm.tint || m === people.leg.tint || m === people.leg.plain ? 2 : 1; };
@@ -251,12 +262,13 @@ async function start(kept = {}) {
   };
   // 家具の配置が変わったら、通れる場所を作り直す
   const rebuild = () => {
-    walker.grid = buildGrid(model, room);
+    walker.grid = walkGrid();
     walker.place({ x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch });
   };
   const setEditing = on => {
     if (on === editor.active) return;
     dropTour();
+    if (on) talk?.close();
     controls.release();
     controls.free();
     controls.enabled = !on;
@@ -341,6 +353,10 @@ async function start(kept = {}) {
   };
   const onChange = () => { showPeople(); if (!editor.active) wake(); };
 
+  // マスコットとの会話（吹き出し、入力欄、会話の一覧）
+  const talk = Talk ? new Talk({ mascot, camera, wake, controls, canvas, eye: () => (tour.active ? tour.eye : walker), touring: () => tour.active }) : null;
+  if (mascot) document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+
   addEventListener('resize', resize);
   canvas.addEventListener('webglcontextrestored', draw);
   $('home').onclick = () => { walker.reset(); wake(); canvas.focus({ preventScroll: true }); };
@@ -395,7 +411,7 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board };
+  window.techgare = { people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk };
 
   connectLayout({
     onRemote(items) {
