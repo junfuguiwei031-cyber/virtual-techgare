@@ -5,3 +5,5 @@
 photos/
 avatars/
 *.zip
+__pycache__/
+*.pyc

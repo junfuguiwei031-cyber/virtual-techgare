@@ -157,7 +157,7 @@ export class Works {
     });
     document.addEventListener('pointerlockchange', () => this.showAim());
     addEventListener('keydown', e => {
-      if (!this.close || !this.ready() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!this.close || !this.ready() || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea')) return;
       if (e.code === 'KeyB') this.show('books');
       else if (e.code === 'KeyF') { const hit = this.locked() ? this.pick(this.center()) : null; if (hit !== null || this.list.length) this.show(hit ?? 0); }
     });

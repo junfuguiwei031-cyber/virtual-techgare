@@ -21,6 +21,9 @@ function loadFonts(text) {
 }
 
 async function start(kept = {}) {
+  // ?mascot のときは、会話の部分を先に読み込む（招待リンクの # を、部屋を読み込む前にアドレス欄から消すため）
+  const talkLoad = new URLSearchParams(location.search).has('mascot') ? import('./talk.js') : null;
+  talkLoad?.catch(() => {});
   const room = await (await fetch('room.json')).json();
   const info = await (await fetch(room.info)).json();
   await loadFonts(JSON.stringify(info));
@@ -32,10 +35,14 @@ async function start(kept = {}) {
 
   const { scene: model, furniture, list, ceiling } = await loadRoom(room, size => { $('progress').textContent = `部屋を読み込んでいます ${(size / 1048576).toFixed(1)}MB`; });
   world.add(model);
-  const walker = new Walker(buildGrid(model, room), room);
+  // ?mascot のときだけ、マスコットを部屋の真ん中に出す（人は台ごと通り抜けられない）
+  const mascot = new URLSearchParams(location.search).has('mascot') ? new (await import('./mascot.js')).Mascot({ world, x: 0, z: 0, calm: matchMedia('(prefers-reduced-motion: reduce)') }) : null;
+  const Talk = mascot && (await talkLoad).Talk;
+  const walkGrid = () => (mascot ? mascot.block(buildGrid(model, room)) : buildGrid(model, room));
+  const walker = new Walker(walkGrid(), room);
 
   // 動きがあるときだけ描き、スマホの電池を節約する
-  let running = false, last = 0, baseFov = 65;
+  let running = false, last = 0, baseFov = 65, later = 0;
   const draw = () => {
     if (editor.active) { editor.look(); renderer.render(world, editor.camera); return; }
     const e = tour.active ? tour.eye : { x: walker.x, y: room.eyeHeight, z: walker.z, yaw: walker.yaw, pitch: walker.pitch };
@@ -61,8 +68,15 @@ async function start(kept = {}) {
     if (!tour.calm.matches) busy = sway.step(dt, tour.active ? tour.velocity : still) || busy;
     busy = details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
+    const wait = mascot ? mascot.step(now, tour.active ? tour.eye : walker, camera) : 0;
     draw();
-    if (busy) requestAnimationFrame(tick); else running = false;
+    talk?.frame();
+    if (busy) requestAnimationFrame(tick);
+    else {
+      running = false;
+      // マスコットだけが動いているときは、間をあけて描く（毎秒20〜30回）
+      if (wait) { clearTimeout(later); later = setTimeout(wake, wait); }
+    }
   };
   const wake = () => {
     if (running) return;
@@ -200,12 +214,13 @@ async function start(kept = {}) {
   };
   // 家具の配置が変わったら、通れる場所を作り直す
   const rebuild = () => {
-    walker.grid = buildGrid(model, room);
+    walker.grid = walkGrid();
     walker.place({ x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch });
   };
   const setEditing = on => {
     if (on === editor.active) return;
     dropTour();
+    if (on) talk?.close();
     controls.release();
     controls.free();
     controls.enabled = !on;
@@ -218,6 +233,9 @@ async function start(kept = {}) {
     canvas.focus({ preventScroll: true });
   };
   const enter = () => { page.add('inside'); wake(); canvas.focus({ preventScroll: true }); };
+  // マスコットとの会話（吹き出し、入力欄、会話の一覧）
+  const talk = Talk ? new Talk({ mascot, camera, wake, controls, canvas, eye: () => (tour.active ? tour.eye : walker), touring: () => tour.active }) : null;
+  if (mascot) document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 
   addEventListener('resize', resize);
   canvas.addEventListener('webglcontextrestored', draw);
@@ -263,7 +281,7 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works };
+  window.techgare = { walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, mascot, talk };
 
   connectLayout({
     onRemote(items) {
