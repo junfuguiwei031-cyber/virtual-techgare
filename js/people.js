@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// 部屋にいる人の分身。体は全員共通で、頭だけを種類ごとに差し替える（あとで自撮りから作った頭も付けられる）
+// 部屋にいる人のアバター。体は全員共通で、頭だけを種類ごとに差し替える（あとで自撮りから作った頭も付けられる）
 export const KINDS = ['もも', 'ねこ', 'うさぎ', 'くま', 'ひよこ', 'ロボ'];
 export const COLORS = [['赤', '#ef6351'], ['だいだい', '#f79a3e'], ['黄', '#f4cd45'], ['緑', '#62c06a'], ['水色', '#45bcc4'], ['青', '#5590ee'], ['紫', '#a47af0'], ['桃', '#f58ab6']];
 export const ACTS = { w: 1.9, j: 0.95, c: 1.7 };      // 身ぶりの秒数。w：手をふる、j：ジャンプ、c：はくしゅ

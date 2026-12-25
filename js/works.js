@@ -78,7 +78,7 @@ export class Works {
     this.shelf.add(this.stand);
   }
 
-  // くわしく見る画面用の明かり。部屋の中では、分身用の明かり（people.js）が作品も照らす
+  // くわしく見る画面用の明かり。部屋の中では、アバター用の明かり（people.js）が作品も照らす
   lights() {
     const sun = new THREE.DirectionalLight(0xffffff, 2);
     sun.position.set(2, 3, 1.5);

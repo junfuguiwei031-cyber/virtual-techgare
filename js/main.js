@@ -11,6 +11,7 @@ import { Works } from './works.js';
 import { Hologram, readActivities } from './hologram.js';
 import { People, KINDS, COLORS } from './people.js';
 import { Online, Bots } from './online.js';
+import { loadPass } from './pass.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
 
 const $ = id => document.getElementById(id);
@@ -31,7 +32,7 @@ async function start(kept = {}) {
   const room = await (await fetch('room.json')).json();
   const info = await (await fetch(room.info)).json();
   const net = await (await fetch('online.json')).json();
-  const botCount = Math.min(100, +(params.get('bots') ?? net.bots) || 0);   // ?bots=30：自動で歩くお試しの分身
+  const botCount = Math.min(100, +(params.get('bots') ?? net.bots) || 0);   // ?bots=30：自動で歩くお試しのアバター
   // 活動の掲示板の内容。読めないときは「準備中」と出し、部屋はそのまま使える
   const news = await fetch('activities.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(readActivities).catch(error => { console.warn('activities', error); return []; });
   await loadFonts(JSON.stringify([info, news]));
@@ -49,7 +50,7 @@ async function start(kept = {}) {
   const walkGrid = () => (mascot ? mascot.block(buildGrid(model, room)) : buildGrid(model, room));
   const walker = new Walker(walkGrid(), room);
 
-  // みんなの分身
+  // みんなのアバター
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const people = new People({ world, camera, calm }), me = people.me;
   let online = null, clock = 0;
@@ -303,7 +304,7 @@ async function start(kept = {}) {
     canvas.focus({ preventScroll: true });
   };
 
-  // 分身を選ぶ（この端末に覚えておく）
+  // アバターを選ぶ（この端末に覚えておく）
   // 入る前は、選ぶ欄に隠れない側に立つ
   const gatePlace = () => {
     if (camera.aspect <= 1) { Object.assign(me, { x: 0, z: -3.2, yaw: Math.PI }); return; }
@@ -344,9 +345,10 @@ async function start(kept = {}) {
     if (act && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) gesture(act);
   });
 
+  const showGate = () => { $('progress').textContent = online && !botCount ? 'アバターを選んでください。招待された人どうしで、姿と位置だけが見えます。' : 'アバターを選んでください。'; };
   const showPeople = () => {
     const n = people.size + (online?.joined ? 1 : 0);
-    const text = !online ? '' : online.state === 'open' ? (botCount ? `お試しの分身 ${people.size}人` : `いま ${n}人`) : online.state === 'closed' ? 'つなぎ直しています' : 'つないでいます';
+    const text = !online ? '' : online.state === 'open' ? (botCount ? `お試しのアバター ${people.size}人` : `いま ${n}人`) : online.state === 'closed' ? 'つなぎ直しています' : 'つないでいます';
     if ($('people').textContent !== text) $('people').textContent = text;
     $('people').hidden = !online;
     $('big-count').textContent = people.size;
@@ -384,7 +386,17 @@ async function start(kept = {}) {
 
   if (kept.at) walker.place(kept.at);
   if (botCount) online = new Bots({ count: botCount, people, onChange, walkerFor: () => { const w = new Walker(walker.grid, room); w.place({ x: Math.random() * 5 - 2.5, z: Math.random() * 8 - 4.6, yaw: Math.random() * 6 }); return w; } });
-  else if (net.db) online = new Online({ db: net.db, room: net.room, bounds: room.bounds, people, onChange });
+  // 招待リンクで入った人は、アバターの位置をやりとりする。札をもらったときに始め、使えなくなったらやめる
+  const connect = () => {
+    const pass = loadPass();
+    if (botCount || pass?.token === online?.pass.token) return;
+    online?.close();
+    online = pass && new Online({ pass, bounds: room.bounds, people, onChange });
+    if (online && inside()) { online.joined = true; online.tell(me); }
+    showPeople(); showGate();
+  };
+  connect();
+  addEventListener('techgare-pass', connect);
   page.toggle('screen', SCREEN);
   resize();
   board?.warm(renderer, world);
@@ -393,7 +405,7 @@ async function start(kept = {}) {
   try { look = /^([0-5])([0-7])$/.exec(localStorage.getItem('techgare-look')); } catch { /* 読めないときは、でたらめに選ぶ */ }
   setLook(look ? +look[1] : Math.random() * 6 | 0, look ? +look[2] : Math.random() * 8 | 0);
   showPeople();
-  $('progress').textContent = online && !botCount ? '分身を選んでください。ほかの人に見えるのは、姿と位置だけです。' : '分身を選んでください。';
+  showGate();
   $('look').hidden = false;
   $('enter').hidden = false;
   if (!inside()) gatePlace();

@@ -1,7 +1,8 @@
-// 部屋にいる人どうしで、姿と位置だけをやりとりする。名前や写真は送らない。
+import { dropPass } from './pass.js';
+
+// 招待リンクで入った人どうしで、アバターの姿と位置だけをやりとりする。名前や写真は送らない。相手は PC2 の会話サーバー（mascot/server.py の /here）
 // 1人分は「35,120,-340,90,7w」の形（種類と色、x cm、z cm、向き°、身ぶりの通し番号と種類）
 const FORM = /^([0-5])([0-7]),(-?\d{1,4}),(-?\d{1,4}),(-?\d{1,3}),(\d{1,6})([nwjc])$/;
-const BEAT = 25, GONE = 80;            // BEAT：動かなくても送り直す秒数、GONE：この秒数届かない人は、いなくなったとみなす
 const RAD = Math.PI / 180;
 
 export const pack = s => {
@@ -18,111 +19,101 @@ export const unpack = (text, b) => {
 // 人が多いほど送る間隔を広げ、通信量をおさえる
 export const pace = people => (people < 15 ? 0.3 : people < 35 ? 0.45 : 0.65);
 
+const ALONE = 2, STILL = 1;            // だれもいないとき、だれも動いていないときの、やりとりの間隔（秒）
+const PHONE = matchMedia('(pointer: coarse)');
+const AWAY = 240;                      // PCで画面を隠したまま、この秒数たったら席を外す（そのあとはブラウザが通信を間引くため）
+
 export class Online {
-  constructor({ db, room, bounds, people, onChange }) {
-    Object.assign(this, { url: `${db}/rooms/${room}`, bounds, people, onChange });
-    this.id = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
-    this.seen = new Map();
-    this.text = null; this.sent = null; this.sentAt = 0; this.sending = false;
-    this.joined = false; this.state = 'connecting'; this.wait = 2;
-    this.shift = null;                 // サーバーの時計との差（ミリ秒）。自分の書きこみが戻ってきたときにわかる
-    this.listen();
-    this.timer = setInterval(() => this.tick(), 100);
-    addEventListener('pagehide', () => this.leave());
-    addEventListener('pageshow', e => { if (e.persisted) { this.source?.close(); this.listen(); this.sent = null; } });
+  constructor({ pass, bounds, people, onChange }) {
+    Object.assign(this, { pass, bounds, people, onChange });
+    this.tab = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
+    this.seen = new Map();             // いま見えている人の番号と、最後に届いた様子
+    this.text = ''; this.sent = null; this.movedAt = -1e9; this.fails = 0;
+    this.joined = false; this.state = 'connecting'; this.off = new AbortController();
+    const on = (target, name, act) => target.addEventListener(name, act, { signal: this.off.signal });
+    on(window, 'pagehide', () => this.leave());
+    on(window, 'pageshow', e => { if (e.persisted) this.soon(0); });
     // スマホは画面を閉じると通信も止まるので、その間は席を外したことにする
-    if (matchMedia('(pointer: coarse)').matches) document.addEventListener('visibilitychange', () => { if (document.hidden) this.leave(); else this.sent = null; });
+    on(document, 'visibilitychange', () => {
+      clearTimeout(this.goAway);
+      if (!document.hidden) { this.away = false; this.soon(0); return; }
+      const go = () => { this.away = true; this.leave(); };
+      if (PHONE.matches) go(); else this.goAway = setTimeout(go, AWAY * 1000);
+    });
+    this.soon(0);
   }
 
   setState(state) { if (this.state !== state) { this.state = state; this.onChange(); } }
 
-  listen() {
-    clearTimeout(this.retry);
-    const es = this.source = new EventSource(`${this.url}.json`);
-    let first = true;
-    const read = e => {
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (!m) return;
-      this.wait = 2;
-      this.setState('open');
-      const [id, key] = m.path.split('/').slice(1);
-      if (key) return;
-      if (id) this.take(id, m.data, false);
-      else {
-        const all = m.data || {};
-        if (e.type === 'put') for (const old of [...this.seen.keys()]) if (!all[old]) this.drop(old);
-        for (const [k, v] of Object.entries(all)) this.take(k, v, first);
-        first = false;
-      }
-      this.onChange();
-    };
-    es.addEventListener('put', read);
-    es.addEventListener('patch', read);
-    const again = () => {
-      this.setState('closed');
-      if (es.readyState !== 2 && es === this.source) return;     // ブラウザが自分でつなぎ直す
-      es.close();
-      clearTimeout(this.retry);
-      this.retry = setTimeout(() => this.listen(), this.wait * 1000 * (0.7 + Math.random() * 0.6));
-      this.wait = Math.min(30, this.wait * 1.7);
-    };
-    es.addEventListener('cancel', () => { es.close(); again(); });
-    es.onerror = again;
+  // いまの自分の様子。歩いたり身ぶりをしたりしたら、待たずに送る
+  tell(state) {
+    const text = pack(state);
+    if (text === this.text) return;
+    this.text = text;
+    if (performance.now() - this.movedAt > 1000) this.soon(0);      // 止まっていた人が動き出した
+    this.movedAt = performance.now();
   }
 
-  take(id, value, old) {
-    if (id === this.id) { if (value?.t) this.shift = value.t - Date.now(); return; }
-    if (!value) { this.drop(id); return; }
-    const s = typeof value.s === 'string' && unpack(value.s, this.bounds);
-    if (!s) return;
-    // 前に閉じ忘れた人の残り。端末の時計は少しずれるので、余裕を見る
-    if (old && Date.now() + (this.shift || 0) - value.t > (this.shift === null ? 240 : GONE) * 1000) { this.old = [...(this.old || []), id]; return; }
-    this.seen.set(id, performance.now());
-    this.people.update(id, s);
-    this.people.delay = pace(this.people.size) + 0.22;
+  soon(seconds) {
+    if (this.busy) { this.hurry ||= !seconds; return; }
+    clearTimeout(this.timer);
+    if (this.off.signal.aborted || this.away) return;
+    const wait = Math.max(seconds * 1000, 120 - (performance.now() - (this.askedAt || -1e9)));
+    this.timer = setTimeout(() => this.swap(), wait);
   }
 
-  drop(id) { this.seen.delete(id); this.people.leave(id); }
-
-  // いまの自分の様子を伝える。同じなら送らない
-  tell(state) { this.text = pack(state); this.hurry = state.seq !== this.seq; this.seq = state.seq; if (this.hurry) this.urgent = true; }
-
-  tick() {
-    const now = performance.now();
-    for (const [id, at] of this.seen) if (now - at > GONE * 1000) { this.drop(id); this.clean(id); this.onChange(); }
-    if (this.old && this.shift !== null) { this.old.forEach(id => this.clean(id)); this.old = null; }
-    if (!this.joined || !this.text || this.sending || this.state !== 'open' || document.hidden && matchMedia('(pointer: coarse)').matches) return;
-    const age = (now - this.sentAt) / 1000;
-    if (this.text === this.sent ? age < BEAT : age < (this.urgent ? 0.1 : pace(this.people.size))) return;
-    this.send();
+  post(s, more) {
+    return fetch(`${this.pass.base}/here`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.pass.token}` }, body: JSON.stringify({ tab: this.tab, s }), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', ...more });
   }
 
-  async send() {
-    const text = this.text;
-    this.sending = true; this.sentAt = performance.now(); this.urgent = false;
+  // 自分の様子を送り、ほかの人の様子を受け取る
+  async swap() {
+    this.busy = true; this.hurry = false; this.askedAt = performance.now();
     const stop = new AbortController(), late = setTimeout(() => stop.abort(), 6000);
+    let next;
     try {
-      const res = await fetch(`${this.url}/${this.id}.json?print=silent`, { method: 'PUT', signal: stop.signal, body: JSON.stringify({ s: text, t: { '.sv': 'timestamp' } }) });
-      if (res.ok) { this.sent = text; this.fails = 0; } else throw new Error(res.status);
+      const r = await this.post(this.joined ? this.text : '', { signal: stop.signal });
+      if (r.status === 401) { this.close(); dropPass(); return; }
+      if (!r.ok) throw new Error(r.status);
+      const d = await r.json();
+      if (this.off.signal.aborted || this.away) return;
+      this.fails = 0;
+      this.take(d.people || {});
+      this.setState('open');
+      const now = performance.now(), quick = pace(this.people.size);
+      next = !this.seen.size ? ALONE : now - this.movedAt < 3000 || now - (this.stirAt || -1e9) < 3000 ? quick : STILL;
+      this.people.delay = quick * 2 + 0.25;
     } catch (error) {
-      this.fails = (this.fails || 0) + 1;
-      this.sentAt = performance.now() + Math.min(8000, 500 * 2 ** this.fails);   // 失敗が続くときは間をあける
-      if (this.fails === 3) console.warn('online', error);
+      if (this.off.signal.aborted) return;
+      if (++this.fails === 3) { this.setState('closed'); this.take({}); console.warn('online', error); }
+      next = Math.min(30, 1.5 ** this.fails) * (0.7 + Math.random() * 0.6);      // 失敗が続くときは間をあける
+      this.hurry = false;
+    } finally { clearTimeout(late); this.busy = false; }
+    this.soon(this.hurry ? 0 : next);
+  }
+
+  take(all) {
+    let changed = false;
+    for (const id of [...this.seen.keys()]) if (!Object.hasOwn(all, id)) { this.seen.delete(id); this.people.leave(id); changed = true; }
+    for (const [id, text] of Object.entries(all)) {
+      const old = this.seen.get(id), s = typeof text === 'string' && unpack(text, this.bounds);
+      if (!s) continue;
+      if (old?.text !== text) { this.seen.set(id, { text, again: true }); this.stirAt = performance.now(); changed = true; }
+      else if (old.again) old.again = false;       // 動き終わりは、もう一度だけ伝えて止める
+      else continue;                               // 止まったままの人は、描き直さない
+      this.people.update(id, s);
     }
-    clearTimeout(late);
-    this.sending = false;
+    if (changed) this.onChange();
   }
 
-  clean(id) { if (this.joined) fetch(`${this.url}/${id}.json?print=silent`, { method: 'PUT', body: 'null' }).catch(() => {}); }
+  // 席を外す。戻ったら、また送り始める
+  leave() { clearTimeout(this.timer); this.post('', { keepalive: true }).catch(() => {}); }
 
-  leave() {
-    if (!this.joined || !this.sent) return;
-    this.sent = null;
-    fetch(`${this.url}/${this.id}.json?print=silent`, { method: 'PUT', body: 'null', keepalive: true }).catch(() => {});
-  }
+  // やりとりをやめる
+  close() { this.off.abort(); clearTimeout(this.timer); clearTimeout(this.goAway); this.take({}); }
 }
 
-// つながる前や、重さを確かめるときに使う、自動で歩くお試しの分身
+// つながる前や、重さを確かめるときに使う、自動で歩くお試しのアバター
 export class Bots {
   constructor({ count, walkerFor, people, onChange }) {
     Object.assign(this, { people, onChange, state: 'open', joined: false });

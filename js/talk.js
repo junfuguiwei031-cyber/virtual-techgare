@@ -1,22 +1,11 @@
 import * as THREE from 'three';
+import { door, loadPass, savePass, dropPass } from './pass.js';
 
 // マスコットとの会話。質問と返事は、同じ部屋を開いている全員に見える。
 // 話せるのは、招待リンク（?mascot#join=…）を開いて札をもらった人だけ。札がない人には、会話の部品を出さず、通信もしない。
 // ページを localhost か 127.0.0.1 で開いたときだけ、札がなくても、このPCの中の試作（8096、TRIAL=1）を使う
 const PORT = 8096;
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-const PASS = 'techgare-talk-pass';   // localStorage に置く札（合言葉そのものは置かない）
-
-// 入口のアドレスは https://<名前>.ts.net か、試験用の http://127.0.0.1:N・http://localhost:N だけ。ほかへは何も送らない
-const door = text => {
-  try {
-    const u = new URL(text);
-    if (u.username || u.password || u.search || u.hash || u.pathname !== '/') return null;
-    if (u.protocol === 'https:' && !u.port && /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$/.test(u.hostname)) return u.origin;
-    if (u.protocol === 'http:' && u.port && /^(127\.0\.0\.1|localhost)$/.test(u.hostname)) return u.origin;
-  } catch {}
-  return null;
-};
 
 // 招待リンク・管理リンクの # を読み、すぐにアドレス欄から消す。#edit などほかの # には触らない
 function takeInvite() {
@@ -31,15 +20,6 @@ function takeInvite() {
     return { base, code: d.k };
   } catch { return { bad: true }; }
 }
-
-const loadPass = () => {
-  try {
-    const p = JSON.parse(localStorage.getItem(PASS) || 'null');
-    if (p && door(p.base) === p.base && typeof p.token === 'string' && p.exp * 1000 > Date.now()) return p;
-  } catch {}
-  return null;
-};
-const dropPass = () => { try { localStorage.removeItem(PASS); } catch {} };
 
 // ページを開いてすぐ（部屋を読み込む前に）、アドレス欄から消す
 let invite = takeInvite(), current = null;
@@ -166,7 +146,7 @@ export class Talk {
       const r = await fetch(`${p.base}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: p.code }), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || typeof d.token !== 'string') { this.toast(d.error || '招待リンクが使えませんでした。'); return; }
-      try { localStorage.setItem(PASS, JSON.stringify({ base: p.base, token: d.token, role: d.role === 'admin' ? 'admin' : 'member', exp: d.exp })); }
+      try { savePass({ base: p.base, token: d.token, role: d.role === 'admin' ? 'admin' : 'member', exp: d.exp }); }
       catch { this.toast('このブラウザでは、招待を覚えておけません（保存が止められています）。'); return; }
       this.toast(d.role === 'admin' ? '管理する人として入りました。' : '招待を受け取りました。マスコットと話せます。');
       this.connect();

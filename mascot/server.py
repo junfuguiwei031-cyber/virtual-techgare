@@ -4,7 +4,7 @@
 動き方は2つ。
 - 既定：招待が必要。招待の合言葉で /join した人にだけ、署名した札を渡す。/log、/say、管理の操作は札が要る。
   秘密はリポジトリの外の設定ファイル（MASCOT_SECRETS、既定 ~/techgare-mascot-private/secrets.json）から読む。
-  使う道（/join /log /say /admin/...）にだけ答え、ページやファイルは配らない。
+  使う道（/join /log /say /here /admin/...）にだけ答え、ページやファイルは配らない。
 - TRIAL=1：招待なしの試作。このPCの中（Host が 127.0.0.1 / localhost）からだけ使える。
 
 待ち受けはどちらも 127.0.0.1 だけ。ポートは PORT、AIの接続先は AI_URL、話せる時間は OPEN_HOURS で変えられる。
@@ -36,6 +36,10 @@ JOIN_BAD_SRC = (30, 600)     # 接続元ごとの、間違いの回数（10分�
 JOIN_BAD_ALL = (300, 600)    # 全体の間違い（10分に300回まで）
 JOIN_NEW_SRC = (60, 3600)    # 接続元ごとの、札の発行（1時間に60枚まで）
 JOIN_NEW_ALL = (300, 3600)   # 全体の札の発行（1時間に300枚まで）
+HERES = 900             # 1人が1分にアバターの位置を送れる回数（ページは多くて1画面200回）
+HERE_TABS = 3           # 1人が同時に開ける画面の数
+HERE_MAX = 100          # 部屋に出せるアバターの数
+HERE_GONE = 12          # この秒数届かない人は、いなくなったとみなす
 DAYS = 30               # 札の有効期限（日）
 GRACE = 60              # 夜に最後の返事を出してから、全部消すまでの秒数（読み終わるための時間）
 
@@ -445,7 +449,33 @@ class Room:
         print("night: conversation cleared", flush=True)
 
 
+# ---- 部屋にいる人のアバター ----
+
+# 姿と位置だけ。「種類と色,x cm,z cm,向き°,身ぶりの通し番号と種類」の形（js/online.js と同じ）。名前や文章は入らない
+SPOT = re.compile(r"[0-5][0-7],-?\d{1,4},-?\d{1,4},-?\d{1,3},\d{1,6}[nwjc]", re.A)
+
+
+class People:
+    """いまの位置だけをメモリに持つ。だれの札かは、ほかの人に返さない（部屋の中だけの番号を付ける）。"""
+    def __init__(self): self.all, self.lock, self.calls = {}, threading.Lock(), Window(HERES, 60)
+
+    def here(self, who, tab, spot):
+        """自分の様子を置き、ほかの人の様子を受け取る。spot が空なら、見るだけ。"""
+        t = now()
+        with self.lock:
+            if self.calls.full(who): return None
+            self.calls.add(who)
+            for k in [k for k, p in self.all.items() if not 0 <= t - p["at"] < HERE_GONE]: del self.all[k]
+            me = self.all.get((who, tab))
+            if not spot: self.all.pop((who, tab), None)
+            elif me: me.update(spot=spot, at=t)
+            elif len(self.all) < HERE_MAX and sum(k[0] == who for k in self.all) < HERE_TABS:
+                self.all[(who, tab)] = {"id": secrets.token_hex(5), "spot": spot, "at": t}
+            return {p["id"]: p["spot"] for k, p in self.all.items() if k != (who, tab)}
+
+
 ROOM = None
+PEOPLE = None
 
 
 # ---- 入口 ----
@@ -475,7 +505,7 @@ class Server(ThreadingHTTPServer):
         print("request error:", sys.exc_info()[0].__name__, flush=True)
 
 
-ROUTES = {"/join", "/log", "/say", "/admin/delete", "/admin/block", "/admin/pause"}
+ROUTES = {"/join", "/log", "/say", "/here", "/admin/delete", "/admin/block", "/admin/pause"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -650,6 +680,12 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(after, int) or isinstance(after, bool) or not 0 <= after < 10**9: return self.reply(400, {})
             if self.polled(p): self.reply(200, dict(ROOM.state(after), role="admin" if p["r"] == "a" else "member"))
         elif route == "/say": self.say(d, p["i"])
+        elif route == "/here":
+            tab, spot = d.get("tab"), d.get("s", "")
+            if not isinstance(tab, str) or not re.fullmatch(r"[a-z0-9]{10}", tab) or not isinstance(spot, str) or (spot and not SPOT.fullmatch(spot)): return self.reply(400, {})
+            others = PEOPLE.here(p["i"], tab, spot)
+            if others is None: return self.reply(429, {"error": "送りすぎです。"})
+            self.reply(200, {"people": others})
         elif route == "/admin/pause":
             if not isinstance(d.get("on"), bool): return self.reply(400, {})
             ROOM.pause(d["on"]); self.reply(200, {"paused": d["on"]})
@@ -720,8 +756,8 @@ SECRETS = None
 
 def reset():
     """会話と回数を、最初の状態にする（起動するときと、試験のとき）。"""
-    global ROOM, JOIN
-    ROOM = Room()
+    global ROOM, PEOPLE, JOIN
+    ROOM, PEOPLE = Room(), People()
     JOIN = {"bad_src": Window(*JOIN_BAD_SRC), "bad_all": Window(*JOIN_BAD_ALL),
             "new_src": Window(*JOIN_NEW_SRC), "new_all": Window(*JOIN_NEW_ALL)}
 

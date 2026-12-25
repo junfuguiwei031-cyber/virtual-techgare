@@ -737,5 +737,54 @@ class Cards(unittest.TestCase):
         self.assertEqual((here / "info.json").read_text(encoding="utf-8"), (here.parent / "info.json").read_text(encoding="utf-8"))
 
 
+class Here(Base):
+    A, B = "aaaaaaaaaa", "bbbbbbbbbb"
+    SPOT = "35,120,-340,90,7w"
+
+    def here(self, token, spot=SPOT, tab=A): return self.call("POST", "/here", {"tab": tab, "s": spot}, token)
+
+    def test_others_only(self):
+        a, b = self.join(), self.join()
+        self.assertEqual(self.here(a)[1], {"people": {}})
+        s, d, _ = self.here(b, "00,0,0,0,1n")
+        self.assertEqual((s, list(d["people"].values())), (200, [self.SPOT]))
+        pid = next(iter(d["people"]))
+        self.assertRegex(pid, r"^[0-9a-f]{10}$")
+        self.assertNotIn(self.A, json.dumps(d))                      # 画面の番号も札の番号も返さない
+        self.assertEqual(list(self.here(b)[1]["people"]), [pid])     # 番号は変わらない
+        self.here(a, "")                                             # 席を外す
+        self.assertEqual(self.here(b)[1]["people"], {})
+
+    def test_needs_pass(self):
+        self.assertEqual(self.here(None)[0], 401)
+        self.assertEqual(self.call("GET", "/here", token=self.join())[0], 405)
+        self.assertEqual(self.call("POST", "/here", {"tab": self.A, "s": ""}, self.join(), {"Origin": "https://evil.example"})[0], 403)
+
+    def test_bad_shape(self):
+        t = self.join()
+        for spot in ("x", "35,1,2,3,4", "95,0,0,0,1n", "35,99999,0,0,1n", self.SPOT + "\n", self.SPOT + "<b>", "35,１,0,0,1n", 5, None, ["a"]):
+            self.assertEqual(self.here(t, spot)[0], 400, spot)
+        for tab in ("", "short", "A" * 10, "a" * 11, "aaaaaaaaa\n", 5, None): self.assertEqual(self.here(t, self.SPOT, tab)[0], 400, tab)
+
+    def test_gone_and_night(self):
+        a, b = self.join(), self.join()
+        self.here(a); CLOCK[0] += 11
+        self.assertEqual(len(self.here(b)[1]["people"]), 1)
+        CLOCK[0] += 2
+        self.assertEqual(self.here(b)[1]["people"], {})
+        CLOCK[0] = NOON + 11 * 3600                                  # 夜でも、アバターは見える
+        self.here(a); self.assertEqual(len(self.here(b)[1]["people"]), 1)
+
+    def test_limits(self):
+        a, b = self.join(), self.join()
+        for c in "cdefg": self.here(a, tab=c * 10)
+        self.assertEqual(len(self.here(b)[1]["people"]), server.HERE_TABS)
+        n = 0
+        while self.here(a)[0] == 200: n += 1; self.assertLess(n, 1000)
+        self.assertEqual(n + 5, server.HERES)
+        self.assertEqual(self.here(b)[0], 200)                       # ほかの人は巻き込まれない
+
+
+
 if __name__ == "__main__":
     unittest.main()
