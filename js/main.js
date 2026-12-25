@@ -104,7 +104,11 @@ async function start(kept = {}) {
     people.showMe = !SCREEN && (tour.active || !inside());
     people.clear = !SCREEN && !inside() ? 2.7 : tour.active && tour.current !== 'all' ? 1.35 : 0.8;   // 目印を見るときは、手前の人で隠れないようにする
     const crowd = people.step(dt);
-    if (!people.showMe && me.act) { people.pose(me, 0); hideLast(); }
+    if (!people.showMe && me.act) {          // 自分は見えないが、身ぶりの高さなどは進める
+      const counts = people.meshes.map(m => m.count);
+      people.pose(me, 0);
+      people.meshes.forEach((m, i) => { m.count = counts[i]; });
+    }
     const wait = mascot ? mascot.step(now, tour.active ? tour.eye : walker, camera) : 0;
     draw();
     talk?.frame();
@@ -117,7 +121,6 @@ async function start(kept = {}) {
       if (rest < Infinity) { clearTimeout(later); later = setTimeout(wake, rest); }
     }
   };
-  const hideLast = () => { for (const m of people.meshes) if (m.count) m.count -= m === people.arm.tint || m === people.leg.tint || m === people.leg.plain ? 2 : 1; };
   const wake = () => {
     if (running) return;
     running = true;
