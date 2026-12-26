@@ -28,7 +28,7 @@ export class Online {
     Object.assign(this, { pass, bounds, people, onChange });
     this.tab = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
     this.seen = new Map();             // いま見えている人の番号と、最後に届いた様子
-    this.text = ''; this.sent = null; this.movedAt = -1e9; this.fails = 0;
+    this.text = ''; this.sent = null; this.seq = null; this.movedAt = -1e9; this.fails = 0;
     this.joined = false; this.state = 'connecting'; this.off = new AbortController();
     const on = (target, name, act) => target.addEventListener(name, act, { signal: this.off.signal });
     on(window, 'pagehide', () => this.leave());
@@ -50,7 +50,8 @@ export class Online {
     const text = pack(state);
     if (text === this.text) return;
     this.text = text;
-    if (performance.now() - this.movedAt > 1000) this.soon(0);      // 止まっていた人が動き出した
+    if (performance.now() - this.movedAt > 1000 || (this.seq !== null && state.seq !== this.seq)) this.soon(0);      // 止まっていた人が動き出した、または身ぶりをした
+    this.seq = state.seq;
     this.movedAt = performance.now();
   }
 

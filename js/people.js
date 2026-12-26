@@ -136,7 +136,7 @@ export class People {
     p.out = false;
     p.kind = s.kind; p.color = s.color;
     const last = p.path[p.path.length - 1], t = this.clock;
-    if (!last || t - last.t > this.delay * 1.3) p.path = [{ t: t - this.delay * 0.7, x: p.x, z: p.z, yaw: p.yaw }];
+    if (!last || t - last.t > this.delay * 1.3 || t <= last.t) p.path = [{ t: t - this.delay * 0.7, x: p.x, z: p.z, yaw: p.yaw }];
     p.path.push({ t, x: s.x, z: s.z, yaw: s.yaw });
     if (s.seq !== p.seq) { p.seq = s.seq; if (ACTS[s.act]) this.act(p, s.act, this.delay * 0.4); }
   }
@@ -192,9 +192,8 @@ export class People {
     return path.length > 1 || p.speed > 0.02;
   }
 
-  pose(p, dt) {
+  pose(p, dt, draw = true) {
     const near = Math.hypot(p.x - this.camera.position.x, p.z - this.camera.position.z);
-    const clear = p === this.me ? 0.8 : this.clear;
     const calm = this.calm.matches, walk = Math.min(1, p.speed / 1.1), time = this.clock + p.seed;
     p.stride += p.speed * dt * 6.2;
     let y = Math.abs(Math.sin(p.stride)) * 0.045 * walk, squash = calm ? 0 : Math.sin(time * 2.3) * 0.012 * (1 - walk);
@@ -219,7 +218,8 @@ export class People {
       }
     }
     p.y = y;
-    const hide = p === this.me ? 1 : THREE.MathUtils.smoothstep(near, clear * 0.6, clear);   // 目の前に重なった人は消す
+    if (!draw) return busy;
+    const hide = p === this.me ? THREE.MathUtils.smoothstep(near, 0.2, 0.45) : THREE.MathUtils.smoothstep(near, this.clear * 0.6, this.clear);   // 目の前に重なった人は消す
     const size = Math.max(0.001, (p.out ? p.pop : back(p.pop)) * hide * (p === this.me && this.all.size === 0 ? 1 : this.scale));
     const color = this.colors[p.color] || this.colors[0], n = this.torso.tint.count;
     ROOT.compose(P.set(p.x, y, p.z), Q.setFromEuler(E.set(-walk * 0.06, p.yaw + Math.PI, roll)), S.set(size * (1 - squash * 0.6), size * (1 + squash), size * (1 - squash * 0.6)));

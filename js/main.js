@@ -104,25 +104,21 @@ async function start(kept = {}) {
     people.showMe = !SCREEN && (tour.active || !inside());
     people.clear = !SCREEN && !inside() ? 2.7 : tour.active && tour.current !== 'all' ? 1.35 : 0.8;   // 目印を見るときは、手前の人で隠れないようにする
     const crowd = people.step(dt);
-    if (!people.showMe && me.act) {          // 自分は見えないが、身ぶりの高さなどは進める
-      const counts = people.meshes.map(m => m.count);
-      people.pose(me, 0);
-      people.meshes.forEach((m, i) => { m.count = counts[i]; });
-    }
+    if (!people.showMe && me.act) people.pose(me, 0, false);
     const wait = mascot ? mascot.step(now, tour.active ? tour.eye : walker, camera) : 0;
     draw();
     talk?.frame();
     if (busy || crowd === 2 || me.act) requestAnimationFrame(tick);
-    else if (crowd === 1) setTimeout(() => requestAnimationFrame(tick), 55);   // 呼吸だけのときは、描く回数を減らす
     else {
       running = false;
-      // 掲示板の光のゆらぎ（1秒に15回まで）や、マスコットだけが動いているときは、間をあけて描く
-      const rest = Math.min(shine === 1 ? 70 : Infinity, wait || Infinity);
-      if (rest < Infinity) { clearTimeout(later); later = setTimeout(wake, rest); }
+      // 呼吸だけ・掲示板の光のゆらぎ・マスコットだけが動いているときは、間をあけて描く
+      const rest = Math.min(crowd === 1 ? 55 : Infinity, shine === 1 ? 70 : Infinity, wait || Infinity);
+      if (rest < Infinity) { clearTimeout(later); later = setTimeout(() => { if (running) return; running = true; requestAnimationFrame(tick); }, rest); }
     }
   };
   const wake = () => {
     if (running) return;
+    clearTimeout(later);
     running = true;
     last = performance.now();
     requestAnimationFrame(tick);
@@ -300,7 +296,7 @@ async function start(kept = {}) {
   const enter = () => {
     if (online && !kept.at) spawn();
     page.add('inside');
-    Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw, act: null });
+    Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw, y: 0, act: null });
     if (online) online.joined = true;
     showPeople();
     wake();

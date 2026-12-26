@@ -2,6 +2,10 @@
 
 テクガレの中を、自分の目線で歩けるページ。
 
+公開ページ（最新版）：https://junfuguiwei031-cyber.github.io/virtual-techgare/
+
+GitHub の `main` に反映した内容が、いつも同じ URL に出る。
+
 - `room.json`：部屋の設定（モデル、開始位置、速さ、目の高さ）。`views` は「視点を選ぶ」の固定の場所、`viewObjects` は場所として扱う家具。目印は、表示中のものが自動で加わる
 - `furniture.json`：分けて保存した家具の一覧と、元の置き場所（x・z はメートル、yaw は向き）。`shown` を true にすると表示、false にするとしまう
 - `models/mdl_room_techgare_bare_v01.glb`：家具がすべてない部屋（床、壁、天井、ドアだけ）
