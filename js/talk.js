@@ -106,6 +106,41 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden}
 #talk-toast{position:fixed;left:0;right:0;top:calc(max(16px,env(safe-area-inset-top)) + 64px);margin:auto;width:fit-content;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:8px;background:var(--ink);color:var(--paper);font-size:15px;font-weight:700;box-shadow:0 4px 18px rgba(35,32,27,.3);z-index:20}
 @media (max-width:640px){#talk-form,#talk-list{top:calc(max(16px,env(safe-area-inset-top)) + 116px)}#talk-form .talk-name{margin:2px 0 6px}}
 @media (max-height:560px){.talk-typing #stick,.talk-typing #talk-dock{visibility:hidden!important}}
+@media (orientation:landscape) and (max-height:500px) and (any-pointer:coarse){
+  #talk-dock{right:max(16px,calc(env(safe-area-inset-right) + 6px));bottom:max(12px,env(safe-area-inset-bottom));flex-direction:row;align-items:center;gap:8px;max-width:calc(100vw - max(24px,env(safe-area-inset-left)) - 136px - max(16px,calc(env(safe-area-inset-right) + 6px)))}
+  .touring #talk-dock{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 64px);max-width:calc(100vw - max(16px,env(safe-area-inset-left)) - max(16px,calc(env(safe-area-inset-right) + 6px)))}
+  #talk-open,#talk-list-btn{flex:none}
+  #talk-status{font-size:13px;padding:5px 10px;line-height:1.3;overflow-wrap:anywhere}
+  #acts{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px)}
+  .touring #acts{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 122px)}
+  body:not(.touring) #works-bar{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px)}
+  .touring #works-bar{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 122px)}
+  #talk-list,.touring #talk-list{top:calc(env(safe-area-inset-top) + 8px);bottom:calc(env(safe-area-inset-bottom) + 8px);right:max(12px,env(safe-area-inset-right));width:min(420px,52vw);z-index:15}
+  #talk-list header{padding:2px 4px 0 12px}
+  #talk-list .talk-note{padding:0 12px 2px;font-size:12px}
+  #talk-list .talk-fine{padding:0 12px 4px;font-size:11px;line-height:1.35}
+  #talk-list .talk-tools{padding:0 12px 6px}
+  #talk-list .talk-items{min-height:0;padding:8px 12px}
+  body:has(#talk-list:not([hidden])) #talk-dock,body:has(#talk-list:not([hidden])) #tools,body:has(#talk-list:not([hidden])) #acts,body:has(#talk-list:not([hidden])) #works-bar,body:has(#talk-list:not([hidden])) #views{visibility:hidden!important}
+  #talk-form{top:max(6px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));width:min(560px,calc(100vw - max(12px,env(safe-area-inset-left)) - max(12px,env(safe-area-inset-right))));max-height:calc(var(--talk-vh,100dvh) - max(6px,env(safe-area-inset-top)) - 6px);overflow-y:auto;overscroll-behavior:contain;padding:6px 10px 8px;display:grid;grid-template-columns:auto minmax(0,1fr) 44px;gap:4px 8px;align-items:center;z-index:15}
+  #talk-form header{display:contents}
+  #talk-form .talk-name{grid-column:1;grid-row:1;margin:0;gap:6px;white-space:nowrap}
+  #talk-form .talk-name input{width:7.5em}
+  #talk-form .talk-note{grid-column:2;grid-row:1;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+  #talk-form .talk-x{grid-column:3;grid-row:1}
+  #talk-form .talk-row{grid-column:1/-1;grid-row:2}
+  #talk-form .talk-fine{grid-column:1/-1;margin:2px 0 0}
+  #talk-form .talk-wait{grid-column:1/-1;margin:2px 0 0}
+  #talk-form .talk-echo{grid-column:1/-1;margin:4px 0 0;max-height:none;overflow:visible}
+  #talk-bubble{max-width:min(380px,calc(100vw - max(24px,env(safe-area-inset-left) + env(safe-area-inset-right) + 24px)));padding:8px 12px 9px;scroll-margin-left:max(12px,env(safe-area-inset-left));scroll-margin-right:max(12px,env(safe-area-inset-right));scroll-margin-top:calc(max(12px,env(safe-area-inset-top)) + 52px);scroll-margin-bottom:calc(max(12px,env(safe-area-inset-bottom)) + 66px)}
+  .touring #talk-bubble{scroll-margin-bottom:calc(max(10px,env(safe-area-inset-bottom)) + 68px)}
+  #talk-bubble.long{max-width:min(480px,calc(100vw - max(24px,env(safe-area-inset-left) + env(safe-area-inset-right) + 24px)))}
+  #talk-bubble .talk-who{font-size:12px;line-height:1.35;-webkit-line-clamp:1;margin-bottom:2px!important}
+  #talk-bubble .talk-say{font-size:14px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+  #talk-bubble.note .talk-say{font-size:13px}
+  #talk-toast{left:max(16px,env(safe-area-inset-left));right:auto;top:max(8px,env(safe-area-inset-top));margin:0;max-width:min(480px,calc(100vw - max(16px,env(safe-area-inset-left)) - max(16px,env(safe-area-inset-right))));padding:4px 10px;font-size:13px;line-height:1.35;pointer-events:none}
+  body.inside #talk-toast{top:calc(max(12px,env(safe-area-inset-top)) + 86px);max-width:min(460px,calc(100vw - max(16px,env(safe-area-inset-left)) - max(16px,env(safe-area-inset-right))))}
+}
 `;
 
 export class Talk {
@@ -206,6 +241,7 @@ export class Talk {
     // 入力欄や一覧を開いたまま画面を押したら、閉じて見回しに戻る
     document.addEventListener('pointerlockchange', () => { if (this.controls.locked) { this.show(false); this.toggleList(false); } });
     visualViewport?.addEventListener('resize', () => this.fitKeyboard());
+    visualViewport?.addEventListener('scroll', () => this.fitKeyboard());
   }
 
   build() {
@@ -364,6 +400,7 @@ export class Talk {
   fitKeyboard() {
     const v = visualViewport;
     this.form.style.transform = v && v.offsetTop > 0 ? `translateY(${v.offsetTop}px)` : '';
+    this.form.style.setProperty('--talk-vh', v ? `${Math.floor(v.height)}px` : '100dvh');
   }
 
   async submit() {
@@ -540,13 +577,16 @@ export class Talk {
     const W = innerWidth, H = innerHeight, m = 12;
     let x = 0, y = 0, w = 0;
     if (on) {
-      const top = typing ? this.form.getBoundingClientRect().bottom + 10 : W < 640 ? 132 : 72, h = b.offsetHeight;
+      const land = this.touch.matches && W > H && H <= 500, cs = land ? getComputedStyle(b) : null;
+      const ml = cs ? parseFloat(cs.scrollMarginLeft) || m : m, mr = cs ? parseFloat(cs.scrollMarginRight) || m : m;
+      const top = typing ? this.form.getBoundingClientRect().bottom + 10 : cs ? parseFloat(cs.scrollMarginTop) || 64 : W < 640 ? 132 : 72;
+      const bot = cs ? parseFloat(cs.scrollMarginBottom) || 78 : 150, h = b.offsetHeight;
       w = b.offsetWidth;
-      x = Math.max(m, Math.min(W - w - m, (this.anchor.x + 1) / 2 * W - w / 2));
+      x = Math.max(ml, Math.min(W - w - mr, (this.anchor.x + 1) / 2 * W - w / 2));
       y = (1 - this.anchor.y) / 2 * H - h - 14;
       // 入力中で、頭の上に入りきらないときは、顔に重ねずに入力欄の中に出す
       if (typing && y < top) { on = false; b.hidden = true; }
-      y = Math.max(top, Math.min(H - h - 150, y));
+      y = Math.max(top, Math.min(H - h - bot, y));
     }
     const echo = typing && !!this.bubble && !on;
     if (this.echo.hidden === echo) this.echo.hidden = !echo;
