@@ -23,6 +23,22 @@ function readLink(v) {
   try { const u = new URL(v); return u.protocol === 'https:' && u.hostname === 'drive.google.com' ? u.href : ''; } catch { return ''; }
 }
 
+// base は、3Dモデルが置いてある場所。空ならこのページと同じ場所
+function readWorks(list, base = '') {
+  return (Array.isArray(list) ? list : []).map(w => ({
+    title: text(w?.title, 30), maker: text(w?.maker, 30), status: text(w?.status, 12), summary: text(w?.summary, 40), detail: text(w?.detail, 200), model: text(w?.model, 120)
+  })).filter(w => w.title && /^works\/[\w-]+\.glb$/.test(w.model)).map(w => ({ ...w, model: base + w.model, sample: !base && w.model.startsWith('works/sample_') }));
+}
+// 作品専用の置き場所から一覧を読む。読めなくても、部屋と見本はそのまま使える
+async function readPublished(base) {
+  if (!base) return [];
+  try {
+    const res = await fetch(`${base}works.json`, { cache: 'no-cache', signal: AbortSignal.timeout(6000) });
+    if (!res.ok) throw new Error(res.status);
+    return readWorks((await res.json()).works, base);
+  } catch (error) { console.warn('works', base, error); return []; }
+}
+
 export class Works {
   constructor({ furniture, sign, canvas, camera, calm, ready, locked, pause, redraw }) {
     Object.assign(this, { furniture, sign, canvas, camera, calm, ready, locked, pause, redraw });
@@ -40,9 +56,10 @@ export class Works {
     const data = await res.json();
     this.shelf = [...this.furniture.values()].find(f => f.userData.object === data.shelf);
     if (!this.shelf) throw new Error(`棚が見つかりません: ${data.shelf}`);
-    this.list = (data.works || []).map(w => ({
-      title: text(w.title, 30), maker: text(w.maker, 30), status: text(w.status, 12), summary: text(w.summary, 40), detail: text(w.detail, 200), model: text(w.model, 120)
-    })).filter(w => w.title && /^works\/[\w-]+\.glb$/.test(w.model));
+    // 公開された作品を先に並べ、見本は棚に空きがあるときだけ残す
+    const own = readWorks(data.works), more = await readPublished(data.published);
+    const real = [...more, ...own.filter(w => !w.sample)];
+    this.list = [...real, ...own.filter(w => w.sample).slice(0, Math.max(0, SPOTS.length - real.length))];
     this.books = { title: text(data.books?.title, 30), body: text(data.books?.body, 200), link: readLink(data.books?.link) };
     this.furnish();
     this.makeBar();
