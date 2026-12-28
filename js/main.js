@@ -16,7 +16,7 @@ import { connectLayout, readItems, applyItems } from './layout.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view'), page = document.body.classList;
-const params = new URLSearchParams(location.search), SCREEN = params.has('screen');   // ?screen：実物の大スクリーンに映す画面
+const params = new URLSearchParams(location.search), SCREEN = params.has('screen'), ARCADE = params.has('arcade');   // ?screen：実物の大スクリーンに映す画面、?arcade：ゲートの先の広場
 
 // 3Dの中の文字は画像として描くので、先に書体を読んでおく（遅いときは待たない）
 function loadFonts(text) {
@@ -35,7 +35,9 @@ async function start(kept = {}) {
   const botCount = Math.min(100, +(params.get('bots') ?? net.bots) || 0);   // ?bots=30：自動で歩くお試しのアバター
   // 活動の掲示板の内容。読めないときは「準備中」と出し、部屋はそのまま使える
   const news = await fetch('activities.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(readActivities).catch(error => { console.warn('activities', error); return []; });
-  await loadFonts(JSON.stringify([info, news]));
+  // ?arcade のときだけ広場のデータを読み、書体にも文字を渡す
+  const arcadeData = ARCADE ? await fetch('arcade.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(error => { console.warn('arcade', error); return null; }) : null;
+  await loadFonts(JSON.stringify([info, news, arcadeData || '']));
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 40);
   camera.rotation.order = 'YXZ';
@@ -44,11 +46,30 @@ async function start(kept = {}) {
 
   const { scene: model, furniture, list, ceiling } = await loadRoom(room, size => { $('progress').textContent = `部屋を読み込んでいます ${(size / 1048576).toFixed(1)}MB`; });
   world.add(model);
+  // ?arcade のときだけ、部屋の看板をゲートに差し替える（読めないときは元の看板のまま使う）
+  let arcade = null;
+  if (ARCADE && arcadeData) {
+    try { arcade = await (await import('./arcade.js')).Arcade.load({ data: arcadeData, furniture }); }
+    catch (error) { console.warn('arcade', error); }
+  }
   // ?mascot のときだけ、マスコットを部屋の真ん中に出す（人は台ごと通り抜けられない）
   const mascot = new URLSearchParams(location.search).has('mascot') ? new (await import('./mascot.js')).Mascot({ world, x: 0, z: 0, calm: matchMedia('(prefers-reduced-motion: reduce)') }) : null;
   const Talk = mascot && (await talkLoad).Talk;
-  const walkGrid = () => (mascot ? mascot.block(buildGrid(model, room)) : buildGrid(model, room));
-  const walker = new Walker(walkGrid(), room);
+  const walkGrid = () => {
+    let grid;
+    if (arcade) {
+      const shown = arcade.sign.visible;
+      arcade.sign.visible = false;
+      grid = buildGrid(model, room);
+      arcade.sign.visible = shown;
+      arcade.block(grid);
+    } else {
+      grid = buildGrid(model, room);
+    }
+    return mascot ? mascot.block(grid) : grid;
+  };
+  let roomGrid = walkGrid();
+  const walker = new Walker(roomGrid, room);
 
   // みんなのアバター
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -81,23 +102,33 @@ async function start(kept = {}) {
     last = now;
     clock += dt;
     let busy = SCREEN;
-    if (SCREEN || !inside()) { /* 入る前と大スクリーンでは、歩く操作を受けつけない */ }
+    if (SCREEN || !inside() || arcade?.warping) { /* 入る前・大スクリーン・ワープ演出中は、歩く操作を受けつけない */ }
     else if (tour.active) busy = tour.step(dt);
     else {
       const input = controls.read(dt);
       walker.look(input.turnX, input.turnY);
       busy = walker.step(dt, input) || controls.active;
-      details.near(walker);
+      if (arcade?.inPlaza) {
+        arcade.details.near(walker, arcade.nearEntrance(walker) ? arcade.returnGate : null);
+      } else {
+        details.near(walker, arcade?.nearEntrance(walker) ? arcade.sign : null);
+      }
     }
+    const arcadeState = arcade ? arcade.step(dt, {
+      eye: tour.active ? tour.eye : walker,
+      canWalk: inside() && !SCREEN && !editor.active && !tour.active
+    }) : { busy: false, wait: 0 };
+    if (arcadeState.busy) busy = true;
     if (!tour.calm.matches) busy = sway.step(dt, tour.active ? tour.velocity : still) || busy;
     busy = details.step(dt) || busy;
+    if (arcade?.details) busy = arcade.details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
     const shine = board ? board.step(dt, {
       eye: tour.active ? tour.eye : walker, active: inside() && !SCREEN,
       view: !tour.active || leaving ? null : tour.current === 'board' && (!tour.move || tour.move.cut || tour.move.short) ? 'on' : 'off'
     }) : 0;
     if (shine === 2) busy = true;
-    if (inside()) {
+    if (inside() && !arcade?.inPlaza) {
       if (!tour.active) Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw });
       online?.tell(me);
     }
@@ -111,8 +142,8 @@ async function start(kept = {}) {
     if (busy || crowd === 2 || me.act) requestAnimationFrame(tick);
     else {
       running = false;
-      // 呼吸だけ・掲示板の光のゆらぎ・マスコットだけが動いているときは、間をあけて描く
-      const rest = Math.min(crowd === 1 ? 55 : Infinity, shine === 1 ? 70 : Infinity, wait || Infinity);
+      // 呼吸だけ・掲示板の光のゆらぎ・マスコット・ゲートの渦だけが動いているときは、間をあけて描く
+      const rest = Math.min(crowd === 1 ? 55 : Infinity, shine === 1 ? 70 : Infinity, wait || Infinity, arcadeState.wait || Infinity);
       if (rest < Infinity) { clearTimeout(later); later = setTimeout(() => { if (running) return; running = true; requestAnimationFrame(tick); }, rest); }
     }
   };
@@ -198,8 +229,9 @@ async function start(kept = {}) {
     $('mode-tour').setAttribute('aria-pressed', tour.active && !leaving);
   };
   let leaving = false, relock = false;   // relock：歩きに戻ったとき、マウスの見回しも元に戻す
+  const arcadeBusy = () => !!(arcade?.inPlaza || arcade?.warping);
   const startTour = () => {
-    if (editor.active) return;
+    if (editor.active || arcadeBusy()) return;
     leaving = false;
     controls.release();
     if (!tour.active) relock = controls.locked;
@@ -262,11 +294,13 @@ async function start(kept = {}) {
   };
   // 家具の配置が変わったら、通れる場所を作り直す
   const rebuild = () => {
-    walker.grid = walkGrid();
+    roomGrid = walkGrid();
+    if (arcade?.inPlaza) return;
+    walker.grid = roomGrid;
     walker.place({ x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch });
   };
   const setEditing = on => {
-    if (on === editor.active) return;
+    if (on === editor.active || (on && arcadeBusy())) return;
     dropTour();
     if (on) talk?.close();
     controls.release();
@@ -297,7 +331,7 @@ async function start(kept = {}) {
     if (online && !kept.at) spawn();
     page.add('inside');
     Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw, y: 0, act: null });
-    if (online) online.joined = true;
+    if (online && !arcade?.inPlaza) online.joined = true;
     showPeople();
     wake();
     canvas.focus({ preventScroll: true });
@@ -339,7 +373,7 @@ async function start(kept = {}) {
   };
   for (const b of $('acts').children) b.onclick = () => { gesture(b.dataset.act); canvas.focus({ preventScroll: true }); };
   addEventListener('keydown', e => {
-    if (e.code === 'KeyV' && inside() && !editor.active && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (tour.active) stopTour(); else startTour(); return; }
+    if (e.code === 'KeyV' && inside() && !editor.active && !arcadeBusy() && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (tour.active) stopTour(); else startTour(); return; }
     const act = { Digit1: 'w', Digit2: 'j', Digit3: 'c' }[e.code];
     if (act && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) gesture(act);
   });
@@ -360,7 +394,7 @@ async function start(kept = {}) {
 
   addEventListener('resize', resize);
   canvas.addEventListener('webglcontextrestored', draw);
-  $('home').onclick = () => { walker.reset(); wake(); canvas.focus({ preventScroll: true }); };
+  $('home').onclick = () => { if (arcade?.warping) return; walker.reset(); wake(); canvas.focus({ preventScroll: true }); };
   $('enter').onclick = e => { enter(); controls.capture(e); };
   $('mode-walk').onclick = stopTour;
   $('mode-tour').onclick = startTour;
@@ -391,11 +425,39 @@ async function start(kept = {}) {
     if (botCount || pass?.token === online?.pass.token) return;
     online?.close();
     online = pass && new Online({ pass, bounds: room.bounds, people, onChange });
-    if (online && inside()) { online.joined = true; online.tell(me); }
+    if (online && inside() && !arcade?.inPlaza) { online.joined = true; online.tell(me); }
     showPeople(); showGate();
   };
   connect();
   addEventListener('techgare-pass', connect);
+  try { arcade?.attach({
+    world, room, walker, controls, sway, camera, calm, page,
+    roomDetails: details,
+    getRoomGrid: () => roomGrid,
+    say: text => { $('info-text').textContent = text; },
+    wake,
+    onSwap: toPlaza => {
+      if (online) {
+        online.joined = !toPlaza;
+        if (!toPlaza) {
+          Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw });
+          online.tell(me);
+        }
+        online.soon?.(0);
+      }
+      showPeople();
+    },
+    onWarpEnd: () => {
+      controls.enabled = !editor.active && !tour.active;
+      wake();
+    }
+  }); } catch (error) {
+    // 広場を組み立てられないときは、元の看板に戻し、部屋だけで使う
+    console.warn('arcade', error);
+    arcade.undo();
+    arcade = null;
+    rebuild();
+  }
   page.toggle('screen', SCREEN);
   resize();
   board?.warm(renderer, world);
@@ -420,9 +482,9 @@ async function start(kept = {}) {
     editing: editor.active,
     view: tour.active && !leaving ? tour.current : null,
     draft: editor.dirty ? readItems(furniture) : null,
-    at: { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
+    at: arcade?.inPlaza ? arcade.returnSpot() : { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk };
+  window.techgare = { people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk, arcade };
 
   connectLayout({
     onRemote(items) {

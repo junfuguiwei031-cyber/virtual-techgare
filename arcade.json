@@ -1,0 +1,115 @@
+{
+  "title": "桃下ゲームハブ",
+  "neonWords": [
+    "ゲーム",
+    "ARCADE",
+    "コイン",
+    "ハイスコア",
+    "PLAY",
+    "STAGE",
+    "PRIZE",
+    "BONUS",
+    "1UP",
+    "メダル",
+    "アクション",
+    "パズル",
+    "シューティング",
+    "GAME",
+    "コンボ",
+    "スコア"
+  ],
+  "gates": [
+    {
+      "id": "gate_boss",
+      "object": "arcade_boss",
+      "label": "全員でボス戦",
+      "signText": "全員でボス戦",
+      "angle": 0,
+      "active": true,
+      "color": "#ff6bf5",
+      "cards": [
+        {
+          "title": "全員でボス戦",
+          "body": "いつものテクガレに現れたボスを、全員で倒すゲームです。"
+        },
+        {
+          "title": "準備中",
+          "body": "まだ遊べません。できあがったら、このゲートから入れます。"
+        }
+      ]
+    },
+    {
+      "id": "gate_soon_l1",
+      "object": "arcade_soon_l1",
+      "label": "準備中",
+      "signText": "準備中",
+      "angle": -30,
+      "active": false,
+      "color": "#58c4dd",
+      "cards": [
+        {
+          "title": "準備中",
+          "body": "ここに入るゲームは、まだ決まっていません。"
+        }
+      ]
+    },
+    {
+      "id": "gate_soon_r1",
+      "object": "arcade_soon_r1",
+      "label": "準備中",
+      "signText": "準備中",
+      "angle": 30,
+      "active": false,
+      "color": "#58c4dd",
+      "cards": [
+        {
+          "title": "準備中",
+          "body": "ここに入るゲームは、まだ決まっていません。"
+        }
+      ]
+    },
+    {
+      "id": "gate_soon_l2",
+      "object": "arcade_soon_l2",
+      "label": "準備中",
+      "signText": "準備中",
+      "angle": -60,
+      "active": false,
+      "color": "#58c4dd",
+      "cards": [
+        {
+          "title": "準備中",
+          "body": "ここに入るゲームは、まだ決まっていません。"
+        }
+      ]
+    },
+    {
+      "id": "gate_soon_r2",
+      "object": "arcade_soon_r2",
+      "label": "準備中",
+      "signText": "準備中",
+      "angle": 60,
+      "active": false,
+      "color": "#58c4dd",
+      "cards": [
+        {
+          "title": "準備中",
+          "body": "ここに入るゲームは、まだ決まっていません。"
+        }
+      ]
+    }
+  ],
+  "returnGate": {
+    "id": "gate_return",
+    "object": "arcade_return",
+    "label": "テクガレへ戻る",
+    "signText": "テクガレへ戻る",
+    "color": "#4df7ff",
+    "cards": [
+      {
+        "title": "テクガレへ戻る",
+        "body": "このゲートに入ると、いつものテクガレの部屋へ戻ります。"
+      }
+    ]
+  }
+}

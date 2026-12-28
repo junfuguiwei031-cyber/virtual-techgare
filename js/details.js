@@ -105,8 +105,8 @@ export class Details {
     return true;
   }
 
-  // 歩いているとき、近くて正面に見えている物を選ぶ
-  near({ x, z, yaw }) {
+  // 歩いているとき、近くて正面に見えている物を選ぶ。選んだ物が quiet なら、何も出さない
+  near({ x, z, yaw }, quiet = null) {
     let best = null, bestScore = Infinity;
     for (const f of this.items) {
       if (!f.visible) continue;
@@ -118,7 +118,7 @@ export class Details {
       const score = d * (1.8 - facing) * (open ? 0.75 : 1);
       if (score < bestScore) { bestScore = score; best = f; }
     }
-    return this.focus(best);
+    return this.focus(best === quiet ? null : best);
   }
 
   clear() {
