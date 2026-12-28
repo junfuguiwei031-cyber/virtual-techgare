@@ -143,6 +143,9 @@ export class People {
 
   leave(id) { const p = this.all.get(id); if (p && !p.out) { p.out = true; p.pop = Math.min(p.pop, 1); this.burst(p.x, 0.5, p.z, p.color, 8); } }
 
+  // 部屋と広場を行き来したとき、描いている人をいちど全部消す
+  reset() { this.all.clear(); this.bits = []; }
+
   act(p, act, wait = 0) { p.act = act; p.actAt = this.clock + wait; p.burst = false; }
 
   burst(x, y, z, color, count, spread = 1) {

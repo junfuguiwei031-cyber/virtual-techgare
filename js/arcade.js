@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { loadModel, buildGrid } from './room.js';
 import { Details } from './details.js';
+import { PLAZA } from './online.js';
 
 // ゲートの先の空間（ネオンのゲームセンター街の広場）。?arcade のときだけ動的に読み込まれる
-const CENTER = { x: 100, z: 0 };
+const CENTER = PLAZA;
 const PLAZA_R = 12;
 const GATE_R = 9.5;
 const GATE_MODEL = 'models/mdl_game_hub_gate_v01.glb';
@@ -796,7 +797,7 @@ function buildPlaza({ world, data, template, room, sway, camera, calm, say }) {
   // 広場の設定（room.json と同じ速さ・目の高さ・体の幅、bounds と start だけ替え）
   const plazaRoom = {
     ...room,
-    bounds: { minX: CENTER.x - 12.5, maxX: CENTER.x + 12.5, minZ: CENTER.z - 12.5, maxZ: CENTER.z + 12.5 },
+    bounds: { minX: CENTER.x - PLAZA.half, maxX: CENTER.x + PLAZA.half, minZ: CENTER.z - PLAZA.half, maxZ: CENTER.z + PLAZA.half },
     start: { x: CENTER.x, z: CENTER.z + 7.6, yaw: 0, pitch: -0.04 }
   };
   const plazaGrid = buildGrid(solids, plazaRoom);
@@ -942,6 +943,21 @@ export class Arcade {
       : inGateClearZone(this.sign, pos, -0.025);
   }
 
+  // 広場に着く位置。戻るゲートの前の左右1mの中で、先にいる人からいちばん離れた所を選ぶ。混んでいるときは、1mずつ前の列に立つ
+  arrivalSpot() {
+    const { start } = this.plazaRoom, others = this.ctx.others('plaza');
+    let best = null, wide = -1;
+    for (let row = 0; row < 4 && wide < 0.9; row++) {
+      for (let i = 0; i < 24; i++) {
+        const x = start.x + Math.random() * 2 - 1, z = start.z - row;
+        if (!this.plazaGrid.isFree(x, z)) continue;
+        const gap = Math.min(1.1, ...others.map(p => Math.hypot(p.x - x, p.z - z)));
+        if (gap > wide) { wide = gap; best = { x, z }; }
+      }
+    }
+    return { ...start, ...best };
+  }
+
   // 移動演出の開始
   startWarp(toPlaza) {
     if (this.warping || !this.ctx) return;
@@ -974,7 +990,7 @@ export class Arcade {
     if (toPlaza) {
       walker.grid = this.plazaGrid;
       walker.room = this.plazaRoom;
-      walker.place(this.plazaRoom.start);
+      walker.place(this.arrivalSpot());
       world.background.setHex(PLAZA_BG);
       page.add('in-arcade');
     } else {

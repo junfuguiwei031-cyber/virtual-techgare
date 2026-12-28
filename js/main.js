@@ -10,7 +10,7 @@ import { streak } from './streak.js';
 import { Works } from './works.js';
 import { Hologram, readActivities } from './hologram.js';
 import { People, KINDS, COLORS } from './people.js';
-import { Online, Bots } from './online.js';
+import { Online, Bots, PLAZA } from './online.js';
 import { loadPass } from './pass.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
 
@@ -128,7 +128,7 @@ async function start(kept = {}) {
       view: !tour.active || leaving ? null : tour.current === 'board' && (!tour.move || tour.move.cut || tour.move.short) ? 'on' : 'off'
     }) : 0;
     if (shine === 2) busy = true;
-    if (inside() && !arcade?.inPlaza) {
+    if (inside()) {
       if (!tour.active) Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw });
       online?.tell(me);
     }
@@ -331,7 +331,7 @@ async function start(kept = {}) {
     if (online && !kept.at) spawn();
     page.add('inside');
     Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw, y: 0, act: null });
-    if (online && !arcade?.inPlaza) online.joined = true;
+    if (online) online.joined = true;
     showPeople();
     wake();
     canvas.focus({ preventScroll: true });
@@ -380,11 +380,11 @@ async function start(kept = {}) {
 
   const showGate = () => { $('progress').textContent = online && !botCount ? 'アバターを選んでください。招待された人どうしで、姿と位置だけが見えます。' : 'アバターを選んでください。'; };
   const showPeople = () => {
-    const n = people.size + (online?.joined ? 1 : 0);
-    const text = !online ? '' : online.state === 'open' ? (botCount ? `お試しのアバター ${people.size}人` : `いま ${n}人`) : online.state === 'closed' ? 'つなぎ直しています' : 'つないでいます';
+    const others = online?.others ?? 0, n = others + (online?.joined ? 1 : 0);   // 部屋と広場を合わせた人数
+    const text = !online ? '' : online.state === 'open' ? (botCount ? `お試しのアバター ${others}人` : `いま ${n}人`) : online.state === 'closed' ? 'つなぎ直しています' : 'つないでいます';
     if ($('people').textContent !== text) $('people').textContent = text;
     $('people').hidden = !online;
-    $('big-count').textContent = people.size;
+    $('big-count').textContent = others;
   };
   const onChange = () => { showPeople(); if (!editor.active) wake(); };
 
@@ -418,14 +418,14 @@ async function start(kept = {}) {
   };
 
   if (kept.at) walker.place(kept.at);
-  if (botCount) online = new Bots({ count: botCount, people, onChange, walkerFor: () => { const w = new Walker(walker.grid, room); w.place({ x: Math.random() * 5 - 2.5, z: Math.random() * 8 - 4.6, yaw: Math.random() * 6 }); return w; } });
+  if (botCount) online = new Bots({ count: botCount, people, onChange, walkerFor: () => { const w = new Walker(walker.grid, walker.room), yaw = Math.random() * 6; w.place(arcade?.inPlaza ? { x: PLAZA.x + Math.random() * 16 - 8, z: PLAZA.z + Math.random() * 16 - 8, yaw } : { x: Math.random() * 5 - 2.5, z: Math.random() * 8 - 4.6, yaw }); return w; } });
   // 招待リンクで入った人は、アバターの位置をやりとりする。札をもらったときに始め、使えなくなったらやめる
   const connect = () => {
     const pass = loadPass();
     if (botCount || pass?.token === online?.pass.token) return;
     online?.close();
-    online = pass && new Online({ pass, bounds: room.bounds, people, onChange });
-    if (online && inside() && !arcade?.inPlaza) { online.joined = true; online.tell(me); }
+    online = pass && new Online({ pass, bounds: room.bounds, people, onChange, place: arcade?.inPlaza ? 'plaza' : 'room' });
+    if (online && inside()) { online.joined = true; online.tell(me); }
     showPeople(); showGate();
   };
   connect();
@@ -434,17 +434,12 @@ async function start(kept = {}) {
     world, room, walker, controls, sway, camera, calm, page,
     roomDetails: details,
     getRoomGrid: () => roomGrid,
+    others: place => online?.at(place) || [],
     say: text => { $('info-text').textContent = text; },
     wake,
     onSwap: toPlaza => {
-      if (online) {
-        online.joined = !toPlaza;
-        if (!toPlaza) {
-          Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw });
-          online.tell(me);
-        }
-        online.soon?.(0);
-      }
+      Object.assign(me, { x: walker.x, z: walker.z, yaw: walker.yaw });
+      online?.move(toPlaza ? 'plaza' : 'room', me);
       showPeople();
     },
     onWarpEnd: () => {
