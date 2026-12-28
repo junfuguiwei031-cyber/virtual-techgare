@@ -101,7 +101,7 @@ export class Editor {
         f.rotation.y = yaw;
         const along = wall.endsWith('Z') ? x : z;
         const pillar = (this.room.pillars || []).find(q => q.wall === wall && along + box.w / 2 > q.from && along - box.w / 2 < q.to);
-        const off = 0.04 + (wall.endsWith('X') ? 0.03 : 0) + (pillar ? pillar.depth : 0);
+        const off = 0.04 + (wall.endsWith('X') ? 0.03 : 0) + (pillar ? pillar.depth : 0) + (f.userData.thick || 0) / 2;   // thick：?trial のモデルが、看板より厚い分（room.js）
         if (wall === 'minX') x = b.minX + off; if (wall === 'maxX') x = b.maxX - off;
         if (wall === 'minZ') z = b.minZ + off; if (wall === 'maxZ') z = b.maxZ - off;
       }

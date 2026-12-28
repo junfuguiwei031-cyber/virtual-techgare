@@ -31,6 +31,35 @@ export async function loadModel(url, onProgress) {
   try { return (await new GLTFLoader().parseAsync(data, '')).scene; } finally { window.createImageBitmap = saved; }
 }
 
+// ?trial のときだけ、仮の看板をこのモデルに差し替える。直した版ができたら、ここの url だけを変える
+const TRIAL = {
+  sign_ideas_01: { url: 'models/mdl_suggestion_post_v02.glb', y: 1.10 },       // y は床からの高さ（m）。out は、壁の横レールに食い込まないよう手前へ出す長さ（m）
+  sign_schedule_01: { url: 'models/mdl_schedule_calendar_v02.glb', y: 0.95, out: 0.02 }
+};
+const SIGN_BACK = -0.025, SIGN_MID = 1.5;   // 看板の裏面と、中心の高さ
+
+// 看板の Mesh は、説明カード・視点・模様替えが大きさを読むので、見えない箱として残し、その子にモデルを付ける
+async function placeTrial(furniture) {
+  // loadModel は読み込み中に window の設定を一時的に変えるので、1つずつ読む
+  for (const [id, { url, y, out = 0 }] of Object.entries(TRIAL)) {
+    const sign = furniture.get(id);
+    if (!sign) continue;
+    try {
+      const model = await loadModel(url, () => {});
+      model.position.set(0, y, SIGN_BACK + out);
+      // 旗などで左右の幅が違っても、箱の中心は看板と同じ所に置く
+      const { min, max } = new THREE.Box3().setFromObject(model);
+      const w = Math.max(-min.x, max.x) * 2, h = Math.max(SIGN_MID - min.y, max.y - SIGN_MID) * 2, d = max.z - SIGN_BACK;
+      const box = new THREE.BoxGeometry(w, h, d).translate(0, SIGN_MID, SIGN_BACK + d / 2);
+      box.computeBoundingBox();
+      sign.geometry = box;
+      sign.material = new THREE.MeshBasicMaterial({ visible: false });
+      sign.userData.thick = d - 0.05;   // 看板（厚さ0.05m）より厚い分。模様替えで壁に付けるときに使う
+      sign.add(model);
+    } catch (error) { console.warn('trial', id, error); }   // 読めないときは、元の看板のまま使う
+  }
+}
+
 // 部屋と家具を別々に読み、一覧で shown が true の家具だけを置く
 export async function loadRoom(room, onProgress) {
   const list = await (await fetch(room.furniture)).json();
@@ -51,6 +80,7 @@ export async function loadRoom(room, onProgress) {
     scene.add(item);
     furniture.set(place.id, item);
   }
+  if (new URLSearchParams(location.search).has('trial')) await placeTrial(furniture);
   scene.updateMatrixWorld(true);
   return { scene, furniture, list, ceiling: walls.getObjectByName('ceiling') };
 }
