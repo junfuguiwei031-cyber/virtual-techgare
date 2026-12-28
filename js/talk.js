@@ -67,6 +67,7 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden}
 .talk-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)}
 #talk-dock{right:max(16px,env(safe-area-inset-right));bottom:max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .touring #talk-dock{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 70px)}
+.in-arcade #talk-dock{display:none}
 #talk-open{padding:0 20px;min-height:48px;border-radius:24px;background:var(--go);color:#fff;font-weight:700;font-size:16px;box-shadow:0 2px 10px rgba(35,32,27,.25)}
 #talk-open kbd{display:none;margin-left:10px;padding:0 7px;border-radius:4px;background:rgba(255,255,255,.24);font:inherit;font-size:14px}
 @media (hover:hover) and (pointer:fine){#talk-open kbd{display:inline-block}}
@@ -146,7 +147,7 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden}
 export class Talk {
   constructor({ mascot, camera, wake, controls, canvas, eye, touring }) {
     Object.assign(this, { mascot, camera, wake, controls, canvas, eye, touring });
-    this.near = false; this.seen = false; this.gen = 0;
+    this.near = false; this.seen = false; this.away = false; this.gen = 0;   // away：マスコットのいない、ゲートの先の広場にいる
     this.id = browserId();
     current = this;
     if (invite) { const p = invite; invite = null; this.useInvite(p); }
@@ -234,7 +235,7 @@ export class Talk {
     addEventListener('resize', () => this.fitKeyboard());
     // 見回し中は矢印がなくボタンを押せないので、T でも話しかけられるようにする
     addEventListener('keydown', e => {
-      if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !this.conn || this.open.hidden || !document.body.classList.contains('inside') || document.body.classList.contains('editing') || document.querySelector('dialog[open]')) return;
+      if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !this.conn || this.away || this.open.hidden || !document.body.classList.contains('inside') || document.body.classList.contains('editing') || document.querySelector('dialog[open]')) return;
       e.preventDefault();         // 押した「t」が入力欄に入らないようにする
       this.show(true);
     });
@@ -474,7 +475,7 @@ export class Talk {
       this.items.push(m);
       this.logList.append(this.row(m));
       if (this.first) continue;    // 途中から入った人には、古い会話を吹き出しで再生しない
-      this.live.textContent = m.who === 'human' ? `${m.name}さんの質問：${m.text}` : m.who === 'ai' ? `マスコット：${m.text}` : m.text;
+      if (!this.away) this.live.textContent = m.who === 'human' ? `${m.name}さんの質問：${m.text}` : m.who === 'ai' ? `マスコット：${m.text}` : m.text;
       if (m.who === 'human') this.bubble = { qid: m.id, name: m.name, q: m.text, a: null, until: Infinity };
       else {
         const q = this.items.find(x => x.id === m.re) || (this.items.at(-2)?.who === 'human' ? this.items.at(-2) : null);
@@ -558,6 +559,13 @@ export class Talk {
 
   // 3Dを描くたびに呼ぶ。近いか、見えているかを調べ、吹き出しをマスコットの頭の上に置く
   frame() {
+    // 広場にいる間は、会話の部品を出さない。受け取りは続け、部屋に戻ったら新しい会話の数で知らせる
+    const away = document.body.classList.contains('in-arcade');
+    if (this.form && away !== this.away) {
+      this.away = away;
+      if (away) { this.close(); this.near = this.seen = false; this.live.textContent = ''; this.mark(); this.place(); }
+    }
+    if (away) return;
     if (!this.form || !this.conn) { if (this.form && !this.balloon.hidden) this.place(); return; }
     const e = this.eye(), d = Math.hypot(e.x - this.mascot.x, e.z - this.mascot.z);
     this.camera.updateMatrixWorld();
