@@ -97,7 +97,7 @@ export class Editor {
     if (type === 'sign') {
       const gaps = [['minX', x - b.minX, Math.PI / 2], ['maxX', b.maxX - x, -Math.PI / 2], ['minZ', z - b.minZ, 0], ['maxZ', b.maxZ - z, Math.PI]];
       const [wall, gap, yaw] = gaps.sort((m, n) => m[1] - n[1])[0];
-      if (gap < 0.5) {
+      if (gap < 0.5 + (f.userData.reach || 0)) {   // reach：厚いゲートは中心が壁から離れるので、その分だけ遠くから壁に付ける（arcade.js）
         f.rotation.y = yaw;
         const along = wall.endsWith('Z') ? x : z;
         const pillar = (this.room.pillars || []).find(q => q.wall === wall && along + box.w / 2 > q.from && along - box.w / 2 < q.to);

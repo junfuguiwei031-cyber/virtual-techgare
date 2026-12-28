@@ -1,10 +1,19 @@
 import * as THREE from 'three';
 
-// 視点が急に動いたとき、小物が慣性で揺れて見える仕組み。
+// 視点が急に動いたとき、小物が慣性でぐらっと倒れかけ、少しためて、ゆっくり起き上がって見える仕組み。
 // どの部品がどこを支点に揺れるかは、モデルの頂点（_pivot・_sway）に書いてある
-const SPRINGS = [15, 19, 23.5, 29];   // 組ごとの揺れの速さ。ずらして、ばらばらに揺れて見せる
-const DAMP = 0.15;                    // 揺れの収まりやすさ
-const GAIN = 1.15, LIMIT = 0.42;      // 揺れの強さと、上限（ラジアン）
+const PACE = [1, 1.1, 1.2, 1.32];     // 組ごとの、起き上がるまでの長さの倍率。ずらして、ばらばらに見せる
+const DELAY = [0, 0.03, 0.05, 0.08];  // 組ごとの、倒れ始める遅れ（秒）
+const GAIN = 0.066, LIMIT = 0.42;     // 倒れかける強さと、上限（ラジアン）
+const FOLLOW = 26;                    // 下の形をなめらかに追う速さ
+// 倒れかけの形 [秒, 傾き]。1 がいちばん傾いた所。反対側へは、起き上がりの最後にごくわずか行き過ぎるだけ
+const LEAN = [[0, 0], [0.32, 0.93], [0.56, 1], [1.03, -0.035], [1.205, 0]];
+const HELD = LEAN[2][0], END = LEAN[4][0];
+function lean(t) {
+  if (t <= 0 || t >= END) return 0;
+  const i = LEAN.findIndex(p => p[0] > t), [t0, a] = LEAN[i - 1], [t1, b] = LEAN[i], u = (t - t0) / (t1 - t0);
+  return a + (b - a) * (i === 1 ? 1 - (1 - u) ** 2 : u * u * (3 - 2 * u));   // 出だしは速く、あとはゆるやかに
+}
 
 const HEAD = `
 attribute vec3 _pivot;
@@ -29,9 +38,8 @@ const BODY = `
 
 export class Sway {
   constructor() {
-    this.uniform = { value: SPRINGS.map(() => new THREE.Vector3()) };
-    this.at = SPRINGS.map(() => new THREE.Vector3());
-    this.speed = SPRINGS.map(() => new THREE.Vector3());
+    this.uniform = { value: PACE.map(() => new THREE.Vector3()) };
+    this.parts = PACE.map(() => ({ at: new THREE.Vector3(), speed: new THREE.Vector3(), push: new THREE.Vector3(), clock: Infinity }));
     this.last = new THREE.Vector3();
     this.done = new Set();
   }
@@ -52,31 +60,39 @@ export class Sway {
     });
   }
 
-  // 飛んだ直後は、その速さのまま動いているものとして扱う
-  jump(velocity) { this.last.copy(velocity); }
+  // 飛んだ直後は、その速さのまま動いているものとして扱う。飛ぶ前の傾きは、新しい景色に持ちこまない
+  jump(velocity) { this.rest(); this.last.copy(velocity); }
 
   // velocity：視点の速さ（m/秒）。揺れているあいだ true
   step(dt, velocity) {
-    const pull = velocity.clone().sub(this.last).divideScalar(Math.max(dt, 0.001));
+    const kick = velocity.clone().sub(this.last);
     this.last.copy(velocity);
-    const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
-    let energy = pull.lengthSq();
-    SPRINGS.forEach((w, i) => {
-      const x = this.at[i], v = this.speed[i];
-      for (let k = 0; k < n; k++) {
-        v.addScaledVector(x, -w * w * h).addScaledVector(v, -2 * DAMP * w * h).addScaledVector(pull, GAIN * h);
-        x.addScaledVector(v, h);
+    const pushed = kick.lengthSq() > 1e-6, n = Math.max(1, Math.ceil(dt * 120)), h = dt / n, fade = Math.exp(-FOLLOW * h);
+    let busy = false;
+    this.parts.forEach((p, i) => {
+      // 倒れかけている途中の力は足し合わせる。起き上がり始めたあとの力では、今の傾きから、もう一度倒れかける
+      if (pushed) {
+        if (p.clock / PACE[i] >= HELD) { p.push.set(0, 0, 0); p.clock = -DELAY[i]; }
+        p.push.addScaledVector(kick, GAIN);
       }
-      const size = x.length();
-      this.uniform.value[i].copy(x).multiplyScalar(LIMIT / (LIMIT + size) );
-      energy += size + v.length() / w;
+      if (p.clock === Infinity) return;
+      for (let k = 0; k < n; k++) {
+        p.clock += h;
+        const goal = p.push.clone().multiplyScalar(lean(p.clock / PACE[i]));
+        const gap = p.at.clone().sub(goal), run = p.speed.clone().addScaledVector(gap, FOLLOW).multiplyScalar(h);
+        p.speed.addScaledVector(run, -FOLLOW).multiplyScalar(fade);
+        p.at.copy(goal).add(gap.add(run).multiplyScalar(fade));
+      }
+      if (p.clock / PACE[i] > END && p.at.length() + p.speed.length() / FOLLOW < 0.0015) { p.at.set(0, 0, 0); p.speed.set(0, 0, 0); p.clock = Infinity; }
+      else busy = true;
+      this.uniform.value[i].copy(p.at).multiplyScalar(LIMIT / (LIMIT + p.at.length()));
     });
-    if (energy < 0.0015) { this.rest(); return false; }
-    return true;
+    return busy;
   }
 
   rest() {
-    for (const list of [this.at, this.speed, this.uniform.value]) for (const v of list) v.set(0, 0, 0);
+    for (const p of this.parts) { for (const v of [p.at, p.speed, p.push]) v.set(0, 0, 0); p.clock = Infinity; }
+    for (const v of this.uniform.value) v.set(0, 0, 0);
     this.last.set(0, 0, 0);
   }
 

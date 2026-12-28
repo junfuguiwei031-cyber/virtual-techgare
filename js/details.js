@@ -141,7 +141,8 @@ export class Details {
       let left = 0;
       u.cards.forEach((q, i) => {
         // 出るときは順番に飛び出して少し行き過ぎ、消えるときはすばやく引っこむ
-        const goal = on && u.clock > i * 0.07 ? 1 : 0;
+        // 動きを減らす設定では順番を待たない（待つと、動きがないと見なされて、出る前に描画が止まる）
+        const goal = on && (this.calm.matches || u.clock > i * 0.07) ? 1 : 0;
         if (this.calm.matches || !on) { q.t += (goal - q.t) * (1 - Math.exp(-dt * 16)); q.v = 0; }
         else for (let k = 0, n = Math.ceil(dt * 200); k < n; k++) { q.v += ((goal - q.t) * 170 - q.v * 14) * dt / n; q.t += q.v * dt / n; }
         if (Math.abs(goal - q.t) + Math.abs(q.v) * 0.05 > 0.004) busy = true; else { q.t = goal; q.v = 0; }

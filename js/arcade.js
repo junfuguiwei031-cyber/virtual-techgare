@@ -876,11 +876,16 @@ export class Arcade {
     boxGeo.computeBoundingBox();
     sign.geometry = boxGeo;
     sign.material = new THREE.MeshBasicMaterial({ visible: false });
+    // 模様替えで壁に付けるときに使う（editor.js）。看板（厚さ0.05m）より厚い分に、壁の横レールや柱に食い込まないための、手前へ2cmを足す
+    sign.userData.thick = 0.61 - 0.05 + 0.02 * 2;
+    sign.userData.reach = 0.3;
     let roomGate = null;
     const undo = () => {
       if (roomGate) sign.remove(roomGate);
       sign.geometry = oldGeo;
       sign.material = oldMaterial;
+      delete sign.userData.thick;
+      delete sign.userData.reach;
       oldGeo.computeBoundingBox();
     };
     try {
