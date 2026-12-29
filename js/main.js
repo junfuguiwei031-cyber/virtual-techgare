@@ -18,7 +18,7 @@ import { connectLayout, readItems, applyItems } from './layout.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view'), page = document.body.classList;
-const params = new URLSearchParams(location.search), SCREEN = params.has('screen'), ARCADE = params.has('arcade');   // ?screen：実物の大スクリーンに映す画面、?arcade：ゲートの先の広場
+const params = new URLSearchParams(location.search), SCREEN = params.has('screen');   // ?screen：実物の大スクリーンに映す画面
 
 // 3Dの中の文字は画像として描くので、先に書体を読んでおく（遅いときは待たない）
 function loadFonts(text) {
@@ -37,8 +37,8 @@ async function start(kept = {}) {
   const botCount = Math.min(100, +(params.get('bots') ?? net.bots) || 0);   // ?bots=30：自動で歩くお試しのアバター
   // 活動の掲示板の内容。読めないときは「準備中」と出し、部屋はそのまま使える
   const news = await fetch('activities.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(readActivities).catch(error => { console.warn('activities', error); return []; });
-  // ?arcade のときだけ広場のデータを読み、書体にも文字を渡す
-  const arcadeData = ARCADE ? await fetch('arcade.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(error => { console.warn('arcade', error); return null; }) : null;
+  // ゲートの先の広場のデータを読み、書体にも文字を渡す
+  const arcadeData = await fetch('arcade.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(error => { console.warn('arcade', error); return null; });
   await loadFonts(JSON.stringify([info, news, arcadeData || '']));
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 40);
@@ -48,9 +48,9 @@ async function start(kept = {}) {
 
   const { scene: model, furniture, list, ceiling, mail } = await loadRoom(room, size => { $('progress').textContent = `部屋を読み込んでいます ${(size / 1048576).toFixed(1)}MB`; });
   world.add(model);
-  // ?arcade のときだけ、部屋の看板をゲートに差し替える（読めないときは元の看板のまま使う）
+  // 部屋の看板をゲートに差し替える（読めないときは元の看板のまま使う）
   let arcade = null;
-  if (ARCADE && arcadeData) {
+  if (arcadeData) {
     try { arcade = await (await import('./arcade.js')).Arcade.load({ data: arcadeData, furniture }); }
     catch (error) { console.warn('arcade', error); }
   }
@@ -197,7 +197,7 @@ async function start(kept = {}) {
     ready, pause, locked: () => controls.locked, redraw: () => wake()
   });
   works.open('works.json').then(() => wake()).catch(error => console.warn('works', error));
-  // 提案ポスト。旗と鳥が付いたポストのときだけ、提案を書けるようにする（?trial のときだけ）
+  // 提案ポスト。旗と鳥が付いたポストのときだけ、提案を書けるようにする
   const post = mail ? new Post({ sign: furniture.get('sign_ideas_01'), ready, pause, sent: () => online?.soon?.(0) }) : null;
   // 活動の掲示板（真ん中の机のノートPCと、浮かぶ板）。「視点を選ぶ」では、部屋全体の次に並べる
   const desk = furniture.get('white_table_01');
@@ -491,7 +491,7 @@ async function start(kept = {}) {
 
   if (kept.at) walker.place(kept.at);
   if (botCount) online = new Bots({ count: botCount, people, onChange, walkerFor: () => { const w = new Walker(walker.grid, walker.room), yaw = Math.random() * 6; w.place(arcade?.inPlaza ? { x: PLAZA.x + Math.random() * 16 - 8, z: PLAZA.z + Math.random() * 16 - 8, yaw } : { x: Math.random() * 5 - 2.5, z: Math.random() * 8 - 4.6, yaw }); return w; } });
-  const setMail = on => { mail?.set(on); wake(); };   // 提案ポストに届いているか（true / false）。旗と鳥が切り替わる（?trial のときだけ）
+  const setMail = on => { mail?.set(on); wake(); };   // 提案ポストに届いているか（true / false）。旗と鳥が切り替わる
   // サーバーから、届いているかどうかが来た。変わったときだけ伝える。何も付いていないときは、提案を受け取れないサーバー
   let mailNow, admin = null;                    // admin：操作盤
   const onMail = on => {

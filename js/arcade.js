@@ -3,7 +3,7 @@ import { loadModel, buildGrid } from './room.js';
 import { Details } from './details.js';
 import { PLAZA } from './online.js';
 
-// ゲートの先の空間（ネオンのゲームセンター街の広場）。?arcade のときだけ動的に読み込まれる
+// ゲートの先の空間（ネオンのゲームセンター街の広場）。部屋のデータのあとに、main.js が読み込む
 const CENTER = PLAZA;
 const PLAZA_R = 12;
 const GATE_R = 9.5;

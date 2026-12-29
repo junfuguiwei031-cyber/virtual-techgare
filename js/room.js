@@ -32,8 +32,8 @@ export async function loadModel(url, onProgress) {
   try { return (await new GLTFLoader().parseAsync(data, '')).scene; } finally { window.createImageBitmap = saved; }
 }
 
-// ?trial のときだけ、仮の看板をこのモデルに差し替える。直した版ができたら、ここの url だけを変える
-const TRIAL = {
+// 提案ポストとカレンダーは、仮の看板をこのモデルに差し替える。直した版ができたら、ここの url だけを変える
+const MODELS = {
   sign_ideas_01: { url: 'models/mdl_suggestion_post_v02.glb', y: 1.10 },       // y は床からの高さ（m）。out は、壁の横レールに食い込まないよう手前へ出す長さ（m）
   sign_schedule_01: { url: 'models/mdl_schedule_calendar_v02.glb', y: 0.95, out: 0.02 }
 };
@@ -41,10 +41,10 @@ const MAIL_TIME = 0.8;   // 提案ポストの旗と鳥が切り替わる秒数
 const SIGN_BACK = -0.025, SIGN_MID = 1.5;   // 看板の裏面と、中心の高さ
 
 // 看板の Mesh は、説明カード・視点・模様替えが大きさを読むので、見えない箱として残し、その子にモデルを付ける
-async function placeTrial(furniture, mailOn) {
+async function placeModels(furniture, mailOn) {
   let mail = null;
   // loadModel は読み込み中に window の設定を一時的に変えるので、1つずつ読む
-  for (const [id, { url, y, out = 0 }] of Object.entries(TRIAL)) {
+  for (const [id, { url, y, out = 0 }] of Object.entries(MODELS)) {
     const sign = furniture.get(id);
     if (!sign) continue;
     try {
@@ -61,7 +61,7 @@ async function placeTrial(furniture, mailOn) {
       sign.userData.thick = d - 0.05;   // 看板（厚さ0.05m）より厚い分。模様替えで壁に付けるときに使う
       sign.add(model);
       mail = post || mail;
-    } catch (error) { console.warn('trial', id, error); }   // 読めないときは、元の看板のまま使う
+    } catch (error) { console.warn('sign model', id, error); }   // 読めないときは、元の看板のまま使う
   }
   return mail;
 }
@@ -126,7 +126,7 @@ export async function loadRoom(room, onProgress) {
     furniture.set(place.id, item);
   }
   const query = new URLSearchParams(location.search);
-  const mail = query.has('trial') ? await placeTrial(furniture, query.has('mail')) : null;   // ?trial&mail：届いている状態で始める
+  const mail = await placeModels(furniture, query.has('mail'));   // ?mail：提案が届いている見た目で始める
   scene.updateMatrixWorld(true);
   return { scene, furniture, list, mail, ceiling: walls.getObjectByName('ceiling') };
 }
