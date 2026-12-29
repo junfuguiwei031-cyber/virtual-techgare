@@ -8,6 +8,7 @@ const CENTER = PLAZA;
 const PLAZA_R = 12;
 const GATE_R = 9.5;
 const GATE_MODEL = 'models/mdl_game_hub_gate_v01.glb';
+const ROOM_GATE_MODEL = 'models/mdl_game_hub_gate_v02.glb';   // 部屋のゲーム筐体と、近づくと開くゲート
 const ROOM_BG = 0xd9d5cc;
 const PLAZA_BG = 0x090b1d;
 const FONT = '"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif';
@@ -17,7 +18,11 @@ const WARP_COVER = 0.6;        // 画面を光で覆い切るまでの秒数
 const WARP_CALM_TOTAL = 0.42;  // 動きを減らす設定のときの短いフェード
 const WARP_CALM_COVER = 0.2;
 const PORTAL_WAIT = 80;        // 渦だけが動いているときの描画間隔（ms）
-const PORTAL_NEAR = 5.0;       // 部屋で渦を回す距離（m）
+const GATE_OPEN = 2.5, GATE_CLOSE = 3.5;    // 部屋のゲートが開く距離と閉じる距離（m）。差をつけて、境目で開け閉めをくり返さない
+const GATE_TIME = 1.2;         // 開ききるまでの秒数
+const GATE_SHUT = 2.4;         // 閉じるときの速さ（開くときの何倍か）
+const GATE_CALM = 0.2;         // 動きを減らす設定のときの、短いフェードの秒数
+const ROOM_GATE = { z: -0.025, depth: 0.96, x: 0.09 };   // 部屋のゲートの裏の位置、奥行き、通れる所の中心（m）
 const CARD_CLEAR = 1.2;        // 入れるゲートの正面でこの距離（m）以内は説明カードを消す
 
 const fitText = (g, text, size, max, weight = 900) => {
@@ -483,7 +488,7 @@ function makeCabinetScreenTexture() {
 }
 
 // 広場全体と当たり判定用 solids を構築する
-function buildPlaza({ world, data, template, room, sway, camera, calm, say }) {
+function buildPlaza({ world, data, template, room, camera, calm, say }) {
   const group = new THREE.Group();
   group.name = 'arcade-plaza';
   const solids = new THREE.Group();
@@ -803,7 +808,7 @@ function buildPlaza({ world, data, template, room, sway, camera, calm, say }) {
   const plazaGrid = buildGrid(solids, plazaRoom);
 
   // 広場用の説明カード
-  const details = new Details({ world, furniture: gateMap, info: plazaInfo, sway, camera, calm, say });
+  const details = new Details({ world, furniture: gateMap, info: plazaInfo, camera, calm, say });
 
   return { group, plazaRoom, plazaGrid, returnGate, gateMap, details };
 }
@@ -829,25 +834,148 @@ function inGateTrigger(gate, pos, zOffset = 0) {
   return Math.abs(p.x) < 0.42 && p.z > 0 && p.z < 0.55;
 }
 
-// 手順1: 部屋のゲートの当たり判定を grid.solid に足す（左右の柱と奥）
+// ゲームの画面が開くときの窓（枠と上の帯だけ。開いたあと、本物のゲートに入れ替わる）
+function makeWindowTexture() {
+  return makeCanvasTexture(512, 586, (g, W, H) => {
+    g.fillStyle = 'rgba(16, 14, 52, 0.88)'; g.fillRect(0, 0, W, H);
+    const bar = g.createLinearGradient(0, 0, W, 0);
+    bar.addColorStop(0, '#7a4bff'); bar.addColorStop(1, '#ff6bf5');
+    g.fillStyle = bar; g.fillRect(0, 0, W, 52);
+    ['#ffffff', '#bff6ff', '#ffd1fb'].forEach((c, i) => { g.fillStyle = c; g.fillRect(W - 44 - i * 36, 16, 20, 20); });
+    g.strokeStyle = '#7ff3ff'; g.lineWidth = 12; g.strokeRect(6, 6, W - 12, H - 12);
+  });
+}
+
+// 部屋のゲームハブ。ふだんは筐体だけが見え、近づくと、後ろにゲートがゲームの画面のように開く
+class RoomGate {
+  constructor(model) {
+    this.model = model;
+    this.t = 0;            // 進み具合（秒）。0 で閉じ、GATE_TIME で開ききる
+    this.fade = 0;         // 動きを減らす設定のときの、濃さ（0〜1）
+    this.goal = false;
+    this.warm = 2;         // 初めて開くときに引っかからないよう、部屋に入る前に、見えない濃さで一度だけ描いておく
+    this.run = { value: 0 };
+    const part = name => {
+      const o = model.getObjectByName(name);
+      if (!o?.isMesh) throw new Error(`${name} missing`);
+      return o;
+    };
+    for (const name of ['cabinet_body', 'cabinet_controls']) part(name);
+    this.screen = part('cabinet_screen').material;
+    this.marquee = part('cabinet_marquee').material;
+    this.parts = {};
+    ['portal', 'frame', 'lines', 'sign', 'pad'].forEach((key, i) => {
+      const o = this.parts[key] = part(`gate_${key}`);
+      o.material.transparent = true;
+      o.renderOrder = 1 + i;
+    });
+    this.portalTex = this.parts.portal.material.map;
+    this.portalTex.center.set(0.5, 0.5);
+    // 縁の線は、下から上へ光が走ったところまで見せる
+    this.parts.lines.material.onBeforeCompile = shader => {
+      shader.uniforms.uRun = this.run;
+      shader.vertexShader = 'varying vec2 vEdge;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = position.xy;');
+      shader.fragmentShader = 'varying vec2 vEdge;\nuniform float uRun;\n' + shader.fragmentShader.replace('#include <alphatest_fragment>', `
+        float along = abs(atan(vEdge.x, 0.95 - vEdge.y)) / 3.14159;
+        float head = uRun * 1.2 - 0.1;
+        diffuseColor.a *= 1.0 - smoothstep(head, head + 0.05, along);
+        diffuseColor.rgb += vec3(0.8) * smoothstep(0.16, 0.0, abs(along - head)) * step(uRun, 0.999);
+        #include <alphatest_fragment>`);
+    };
+    this.parts.lines.material.customProgramCacheKey = () => 'gate-run';
+    // 光の点・横線と、開く窓
+    const plane = new THREE.PlaneGeometry(1, 1);
+    const flat = options => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, ...options });
+    this.beam = new THREE.Mesh(plane, flat({ color: 0xe9fdff }));
+    this.window = new THREE.Mesh(plane, flat({ map: makeWindowTexture() }));
+    for (const [o, order] of [[this.window, 6], [this.beam, 7]]) { o.position.set(0, 0.95, 0.215); o.renderOrder = order; model.add(o); }
+    this.show();
+  }
+
+  get open() { return this.goal && this.t >= GATE_TIME; }
+
+  // 演出なしで、開いた形か閉じた形にする
+  snap(on) { this.goal = on; this.t = on ? GATE_TIME : 0; this.fade = on ? 1 : 0; this.show(); }
+
+  // 動いているあいだ true
+  step(dt, goal, calm) {
+    if (this.warm) {
+      this.warm--;
+      for (const o of [...Object.values(this.parts), this.window, this.beam]) { o.frustumCulled = !this.warm; o.visible = true; o.material.opacity = 0.003; }
+      if (!this.warm) this.show();
+      return true;
+    }
+    this.goal = goal;
+    if (calm) {
+      const to = goal ? 1 : 0;
+      this.t = goal ? GATE_TIME : 0;
+      if (this.fade === to) return false;
+      this.fade = goal ? Math.min(1, this.fade + dt / GATE_CALM) : Math.max(0, this.fade - dt / GATE_CALM);
+      this.show(this.fade);
+      return this.fade !== to;
+    }
+    const to = goal ? GATE_TIME : 0;
+    if (this.t === to) return false;
+    this.t = goal ? Math.min(to, this.t + dt) : Math.max(0, this.t - dt * GATE_SHUT);
+    this.fade = this.t / GATE_TIME;
+    this.show();
+    return this.t !== to;
+  }
+
+  // calm を渡すと、全部をその濃さで重ねるだけにする
+  show(calm = null) {
+    const t = this.t, ramp = (a, b) => THREE.MathUtils.smoothstep(t, a, b);
+    const { portal, frame, lines, sign, pad } = this.parts;
+    const ink = (o, k) => { o.material.opacity = calm ?? k; o.visible = o.material.opacity > 0.002; };
+    // 筐体の画面と上の板
+    const lit = calm ?? ramp(0, 0.25);
+    this.screen.color.setScalar(0.3 + lit * 0.7);
+    this.marquee.color.setScalar(0.45 + lit * 0.55);
+    // 光の点 → 横線 → 窓が縦に開く
+    const wide = ramp(0.1, 0.28), tall = ramp(0.28, 0.52);
+    this.beam.visible = calm === null && t > 0 && t < 0.6;
+    this.beam.scale.set(0.05 + wide * 1.61, Math.max(0.05 - wide * 0.03, tall * 1.9), 1);
+    this.beam.material.opacity = ramp(0, 0.06) * (1 - ramp(0.28, 0.56) * 0.85) * (1 - ramp(0.5, 0.6));
+    this.window.scale.set(1.66, Math.max(0.02, tall * 1.9), 1);
+    ink(this.window, ramp(0.28, 0.36) * (1 - ramp(0.56, 0.78)));
+    if (calm !== null) this.window.visible = false;
+    // 枠 → 縁に光が走る → 渦 → 看板 → コントローラー
+    ink(frame, ramp(0.5, 0.7));
+    this.run.value = calm === null ? THREE.MathUtils.clamp((t - 0.55) / 0.4, 0, 1) : 1;
+    ink(lines, this.run.value > 0 ? 1 : 0);
+    ink(portal, ramp(0.55, 0.8));
+    ink(sign, ramp(0.86, 1.0));
+    ink(pad, ramp(1.02, GATE_TIME));
+  }
+}
+
+// 部屋のゲートの前の床の点（ゲートから見た位置）を、部屋の座標にする
+const roomGatePoint = (sign, x, z) => {
+  const s = Math.sin(sign.rotation.y), c = Math.cos(sign.rotation.y), gz = z + ROOM_GATE.z;
+  return { x: sign.position.x + x * c + gz * s, z: sign.position.z - x * s + gz * c };
+};
+
+// ゲートのワープ発火領域。筐体の右の、渦に触れる所だけ
+function inRoomGateTrigger(sign, pos) {
+  const p = toGateLocal(sign, pos.x, pos.z, ROOM_GATE.z);
+  return p.x > -0.42 && p.x < 0.54 && p.z > 0 && p.z < 0.42;
+}
+
+// 手順1: 部屋のゲートの当たり判定を grid.solid に足す（筐体、左右の枠、渦の奥）。閉じているときは近くに誰もいないので、いつも同じにしておく
 export function blockRoomGate(grid, sign) {
   if (!sign || !sign.visible) return grid;
-  const s = Math.sin(sign.rotation.y), c = Math.cos(sign.rotation.y);
   const step = grid.cellSize * 0.5;
   const fill = (x0, x1, z0, z1) => {
     for (let lx = x0; lx <= x1 + 1e-6; lx += step) {
       for (let lz = z0; lz <= z1 + 1e-6; lz += step) {
-        const gz = lz - 0.025;
-        const wx = sign.position.x + lx * c + gz * s;
-        const wz = sign.position.z - lx * s + gz * c;
-        const k = grid.index(wx, wz);
+        const p = roomGatePoint(sign, lx, lz), k = grid.index(p.x, p.z);
         if (k >= 0) grid.solid[k] = 1;
       }
     }
   };
-  fill(-1.03, -0.60, 0, 0.61); // 左の柱
-  fill(0.60, 1.03, 0, 0.61);   // 右の柱
-  fill(-0.60, 0.60, 0, 0.20);  // 奥
+  fill(-1.08, -0.42, 0, 0.96); // 筐体と、その裏の左の枠
+  fill(0.60, 0.91, 0, 0.20);   // 右の枠
+  fill(-0.42, 0.60, 0, 0.05);  // 渦の奥
   grid.finish();
   return grid;
 }
@@ -857,6 +985,7 @@ export class Arcade {
     const sign = furniture.get('sign_game_01');
     if (!sign || !data) throw new Error('gate sign or arcade.json missing');
     const template = await loadModel(GATE_MODEL, () => {});
+    const roomGate = new RoomGate(await loadModel(ROOM_GATE_MODEL, () => {}));
     // 渦テクスチャの回転中心を (0.5, 0.5) に設定
     let portalTex = null;
     template.traverse(o => {
@@ -872,16 +1001,15 @@ export class Arcade {
 
     // 手順1: 部屋の看板の Mesh は残し、見えない箱＋子のゲートモデルに差し替える
     const oldGeo = sign.geometry, oldMaterial = sign.material;
-    const boxGeo = new THREE.BoxGeometry(2.2, 1.3, 0.61).translate(0, 1.5, 0.28);
+    const boxGeo = new THREE.BoxGeometry(2.2, 1.3, ROOM_GATE.depth).translate(0, 1.5, ROOM_GATE.z + ROOM_GATE.depth / 2);
     boxGeo.computeBoundingBox();
     sign.geometry = boxGeo;
     sign.material = new THREE.MeshBasicMaterial({ visible: false });
     // 模様替えで壁に付けるときに使う（editor.js）。看板（厚さ0.05m）より厚い分に、壁の横レールや柱に食い込まないための、手前へ2cmを足す
-    sign.userData.thick = 0.61 - 0.05 + 0.02 * 2;
-    sign.userData.reach = 0.3;
-    let roomGate = null;
+    sign.userData.thick = ROOM_GATE.depth - 0.05 + 0.02 * 2;
+    sign.userData.reach = 0.5;
     const undo = () => {
-      if (roomGate) sign.remove(roomGate);
+      sign.remove(roomGate.model);
       sign.geometry = oldGeo;
       sign.material = oldMaterial;
       delete sign.userData.thick;
@@ -889,16 +1017,14 @@ export class Arcade {
       oldGeo.computeBoundingBox();
     };
     try {
-      roomGate = cloneGateModel(template, { active: true });
-      roomGate.position.set(0, 0, -0.025);
-      roomGate.scale.setScalar(1);
-      sign.add(roomGate);
-      return Object.assign(new Arcade({ data, sign, template, portalTex }), { undo });   // undo：元の看板に戻す
+      roomGate.model.position.set(0, 0, ROOM_GATE.z);
+      sign.add(roomGate.model);
+      return Object.assign(new Arcade({ data, sign, template, portalTex, roomGate }), { undo });   // undo：元の看板に戻す
     } catch (error) { undo(); throw error; }
   }
 
-  constructor({ data, sign, template, portalTex }) {
-    Object.assign(this, { data, sign, template, portalTex });
+  constructor({ data, sign, template, portalTex, roomGate }) {
+    Object.assign(this, { data, sign, template, portalTex, roomGate });
     this.inPlaza = false;
     this.warping = false;
     this.warp = null;
@@ -918,7 +1044,6 @@ export class Arcade {
       data: this.data,
       template: this.template,
       room: ctx.room,
-      sway: ctx.sway,
       camera: ctx.camera,
       calm: ctx.calm,
       say: ctx.say
@@ -928,14 +1053,12 @@ export class Arcade {
 
   block(grid) { return blockRoomGate(grid, this.sign); }
 
-  // 部屋のゲートの約1.5m手前に、ゲートを背にして立つ位置
+  // 部屋の渦の約1.8m手前に、ゲートを背にして立つ位置（開く距離の中、ワープする所の外）
   returnSpot() {
-    const s = this.sign, yaw = s.rotation.y;
-    const dist = 1.85; // ゲート背面から 1.85m（前面から約 1.25m、ワープ領域端から約 1.3m 手前）
+    const yaw = this.sign.rotation.y;
     const backYaw = Math.atan2(Math.sin(yaw + Math.PI), Math.cos(yaw + Math.PI));
     return {
-      x: s.position.x + Math.sin(yaw) * dist,
-      z: s.position.z + Math.cos(yaw) * dist,
+      ...roomGatePoint(this.sign, ROOM_GATE.x, 1.9),
       yaw: backYaw,
       pitch: -0.04
     };
@@ -945,7 +1068,7 @@ export class Arcade {
   nearEntrance(pos) {
     return this.inPlaza
       ? inGateClearZone(this.returnGate, pos, 0)
-      : inGateClearZone(this.sign, pos, -0.025);
+      : inGateClearZone(this.sign, pos, ROOM_GATE.z + ROOM_GATE.depth - 0.61);
   }
 
   // 広場に着く位置。戻るゲートの前の左右1mの中で、先にいる人からいちばん離れた所を選ぶ。混んでいるときは、1mずつ前の列に立つ
@@ -1002,6 +1125,7 @@ export class Arcade {
       walker.grid = getRoomGrid();
       walker.room = room;
       walker.place(this.returnSpot());
+      this.roomGate.snap(true);   // 開いた状態のゲートから出てくる
       world.background.setHex(ROOM_BG);
       page.remove('in-arcade');
     }
@@ -1009,9 +1133,16 @@ export class Arcade {
   }
 
   // 毎フレーム呼ばれる。{ busy, wait } を返す
-  step(dt, { eye, canWalk }) {
+  step(dt, { eye, canWalk, view = null }) {
     let busy = false;
     if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+
+    // 部屋のゲートの開け閉め。自分の距離だけで決める。「視点を選ぶ」でゲームを見ているあいだは、離れていても開けておく
+    if (!this.inPlaza && !this.warping) {
+      const far = Math.hypot(eye.x - this.sign.position.x, eye.z - this.sign.position.z);
+      const goal = this.sign.visible && (view === this.sign.name || far < (this.roomGate.goal ? GATE_CLOSE : GATE_OPEN));
+      busy = this.roomGate.step(dt, goal, !!this.ctx?.calm?.matches);
+    }
 
     // 1. 移動の演出中
     if (this.warping && this.warp) {
@@ -1036,7 +1167,7 @@ export class Arcade {
       }
     } else if (canWalk && this.cooldown <= 0) {
       // 2. ゲートへ歩いて入ったか判定
-      if (!this.inPlaza && inGateTrigger(this.sign, eye, -0.025)) {
+      if (!this.inPlaza && this.sign.visible && this.roomGate.open && inRoomGateTrigger(this.sign, eye)) {
         this.startWarp(true);
         busy = true;
       } else if (this.inPlaza && inGateTrigger(this.returnGate, eye, 0)) {
@@ -1047,13 +1178,10 @@ export class Arcade {
 
     // 3. 渦テクスチャの回転（prefers-reduced-motion では回さない）
     let wait = 0;
-    if (this.portalTex && !this.ctx?.calm?.matches) {
-      const activePortal = this.inPlaza
-        || (this.sign.visible && Math.hypot(eye.x - this.sign.position.x, eye.z - this.sign.position.z) <= PORTAL_NEAR);
-      if (activePortal) {
-        this.portalTex.rotation = (this.portalTex.rotation - dt * 0.9) % (Math.PI * 2);
-        wait = PORTAL_WAIT;
-      }
+    const swirl = this.inPlaza ? this.portalTex : this.roomGate.t > 0 ? this.roomGate.portalTex : null;
+    if (swirl && !this.ctx?.calm?.matches) {
+      swirl.rotation = (swirl.rotation - dt * 0.9) % (Math.PI * 2);
+      wait = PORTAL_WAIT;
     }
 
     return { busy, wait };

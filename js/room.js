@@ -36,10 +36,12 @@ const TRIAL = {
   sign_ideas_01: { url: 'models/mdl_suggestion_post_v02.glb', y: 1.10 },       // y は床からの高さ（m）。out は、壁の横レールに食い込まないよう手前へ出す長さ（m）
   sign_schedule_01: { url: 'models/mdl_schedule_calendar_v02.glb', y: 0.95, out: 0.02 }
 };
+const MAIL_TIME = 0.8;   // 提案ポストの旗と鳥が切り替わる秒数
 const SIGN_BACK = -0.025, SIGN_MID = 1.5;   // 看板の裏面と、中心の高さ
 
 // 看板の Mesh は、説明カード・視点・模様替えが大きさを読むので、見えない箱として残し、その子にモデルを付ける
-async function placeTrial(furniture) {
+async function placeTrial(furniture, mailOn) {
+  let mail = null;
   // loadModel は読み込み中に window の設定を一時的に変えるので、1つずつ読む
   for (const [id, { url, y, out = 0 }] of Object.entries(TRIAL)) {
     const sign = furniture.get(id);
@@ -50,13 +52,53 @@ async function placeTrial(furniture) {
       // 旗などで左右の幅が違っても、箱の中心は看板と同じ所に置く
       const { min, max } = new THREE.Box3().setFromObject(model);
       const w = Math.max(-min.x, max.x) * 2, h = Math.max(SIGN_MID - min.y, max.y - SIGN_MID) * 2, d = max.z - SIGN_BACK;
+      const post = id === 'sign_ideas_01' ? new Mail(model, mailOn) : null;   // 大きさは、旗を上げた形で測ったあとに動かす
       const box = new THREE.BoxGeometry(w, h, d).translate(0, SIGN_MID, SIGN_BACK + d / 2);
       box.computeBoundingBox();
       sign.geometry = box;
       sign.material = new THREE.MeshBasicMaterial({ visible: false });
       sign.userData.thick = d - 0.05;   // 看板（厚さ0.05m）より厚い分。模様替えで壁に付けるときに使う
       sign.add(model);
+      mail = post || mail;
     } catch (error) { console.warn('trial', id, error); }   // 読めないときは、元の看板のまま使う
+  }
+  return mail;
+}
+
+// 提案ポストの旗と鳥。届いているときは旗を上げて鳥を出し、届いていないときは旗を真下へ倒して鳥を消す
+class Mail {
+  constructor(model, on) {
+    this.flag = model.getObjectByName('post_flag');
+    this.bird = model.getObjectByName('post_bird');
+    if (!this.flag || !this.bird) throw new Error('post_flag or post_bird missing');
+    this.middle = new THREE.Box3().setFromObject(this.bird).getCenter(new THREE.Vector3()).sub(model.position);
+    this.inks = [];
+    this.bird.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; this.inks.push([o.material, o.material.opacity]); } });
+    this.on = on;
+    this.t = on ? 1 : 0;
+    this.show();
+  }
+
+  set(on) { this.on = !!on; }
+
+  // 動いているあいだ true。calm：動きを減らす設定では、すぐに切り替える
+  step(dt, calm) {
+    const goal = this.on ? 1 : 0;
+    if (this.t === goal) return false;
+    this.t = calm ? goal : goal ? Math.min(1, this.t + dt / MAIL_TIME) : Math.max(0, this.t - dt / MAIL_TIME);
+    this.show();
+    return this.t !== goal;
+  }
+
+  // 旗が先に動き、鳥はあとから少し浮き上がって現れる
+  show() {
+    const { smoothstep } = THREE.MathUtils, bird = smoothstep(this.t, 0.45, 1), size = 0.6 + bird * 0.4;
+    this.flag.rotation.x = Math.PI * (1 - smoothstep(this.t, 0, 0.7));
+    this.bird.visible = bird > 0;
+    this.bird.scale.setScalar(size);
+    this.bird.position.copy(this.middle).multiplyScalar(1 - size);
+    this.bird.position.y -= (1 - bird) * 0.06;
+    for (const [ink, full] of this.inks) ink.opacity = full * bird;
   }
 }
 
@@ -80,9 +122,10 @@ export async function loadRoom(room, onProgress) {
     scene.add(item);
     furniture.set(place.id, item);
   }
-  if (new URLSearchParams(location.search).has('trial')) await placeTrial(furniture);
+  const query = new URLSearchParams(location.search);
+  const mail = query.has('trial') ? await placeTrial(furniture, query.has('mail')) : null;   // ?trial&mail：届いている状態で始める
   scene.updateMatrixWorld(true);
-  return { scene, furniture, list, ceiling: walls.getObjectByName('ceiling') };
+  return { scene, furniture, list, mail, ceiling: walls.getObjectByName('ceiling') };
 }
 
 export function buildGrid(scene, room) {

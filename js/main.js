@@ -44,7 +44,7 @@ async function start(kept = {}) {
   const world = new THREE.Scene();
   world.background = new THREE.Color(0xd9d5cc);
 
-  const { scene: model, furniture, list, ceiling } = await loadRoom(room, size => { $('progress').textContent = `部屋を読み込んでいます ${(size / 1048576).toFixed(1)}MB`; });
+  const { scene: model, furniture, list, ceiling, mail } = await loadRoom(room, size => { $('progress').textContent = `部屋を読み込んでいます ${(size / 1048576).toFixed(1)}MB`; });
   world.add(model);
   // ?arcade のときだけ、部屋の看板をゲートに差し替える（読めないときは元の看板のまま使う）
   let arcade = null;
@@ -116,11 +116,13 @@ async function start(kept = {}) {
     }
     const arcadeState = arcade ? arcade.step(dt, {
       eye: tour.active ? tour.eye : walker,
-      canWalk: inside() && !SCREEN && !editor.active && !tour.active
+      canWalk: inside() && !SCREEN && !editor.active && !tour.active,
+      view: tour.active && !leaving ? tour.current : null
     }) : { busy: false, wait: 0 };
     if (arcadeState.busy) busy = true;
     if (!tour.calm.matches) busy = sway.step(dt, tour.active ? tour.velocity : still) || busy;
     busy = details.step(dt) || busy;
+    if (mail) busy = mail.step(dt, calm.matches) || busy;
     if (arcade?.details) busy = arcade.details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
     const shine = board ? board.step(dt, {
@@ -173,7 +175,7 @@ async function start(kept = {}) {
     sway.jump(tour.velocity);
     if (!leaving) focusView();
   } });
-  const details = new Details({ world, furniture, info, sway, camera, calm: tour.calm, say: text => { $('info-text').textContent = text; } });
+  const details = new Details({ world, furniture, info, camera, calm: tour.calm, say: text => { $('info-text').textContent = text; } });
   // 作品や記事を見ているあいだは、歩く操作を止めてマウスの矢印を戻す。返した関数で、とじたときに元へ戻す
   const pause = () => {
     const was = controls.locked;
@@ -479,7 +481,8 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: arcade?.inPlaza ? arcade.returnSpot() : { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk, arcade };
+  const setMail = on => { mail?.set(on); wake(); };   // 提案ポストに届いているか（true / false）。旗と鳥が切り替わる（?trial のときだけ）
+  window.techgare = { setMail, people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk, arcade };
 
   connectLayout({
     onRemote(items) {

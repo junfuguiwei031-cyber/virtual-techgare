@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 
-// 掲示板などから浮かび上がる、くわしい説明のカード
+// 掲示板などのそばに、画面の電源が入るように映る、くわしい説明のカード
 const FONT = '"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif';
 const DENSITY = 900;                          // 1mあたりの画素数
 const SHOW = 2.3, HIDE = 2.8;                 // 歩くとき、この距離（m）で表示し、この距離で消す
-const HOVER = 6;                              // 漂う動きを続ける秒数。そのあとは止めて電池を節約する
+const ON = 0.36, OFF = 0.18, STEP = 0.07;     // 1枚が映るまでと消えるまでの秒数、次のカードとのずれ（3枚で0.5秒）
+const LINE = 0.28, OPEN = 0.62;               // 映るまでを 0〜1 として、横線が伸びきる所と、上下に開ききる所
+const BEAM = 0.014;                           // 横線の太さ（m）
 
 const cut = text => ('Segmenter' in Intl ? [...new Intl.Segmenter('ja', { granularity: 'word' }).segment(text)].map(s => s.segment) : [...text]);
 function wrap(g, text, max) {
@@ -59,9 +61,24 @@ function places(count, w, h, wide) {
   ].slice(0, count);
 }
 
+// カード1枚を、電源の入り具合 q.t（0〜1）の見た目にする。横線 → 上下に開く → 弱く1回だけちらついて文字が映る
+function power({ card, beam, line, p, t }) {
+  const { smoothstep, lerp } = THREE.MathUtils;
+  const wide = smoothstep(t, 0, LINE), open = smoothstep(t, LINE, OPEN), text = Math.max(0, (t - OPEN) / (1 - OPEN));
+  const flicker = text < 0.35 ? text / 0.35 * 0.85 : text < 0.6 ? lerp(0.85, 0.62, (text - 0.35) / 0.25) : lerp(0.62, 1, (text - 0.6) / 0.4);
+  const tall = Math.max(BEAM / p.h, open);
+  card.visible = open > 0;
+  card.scale.set(1, tall, 1);
+  card.material.color.setScalar(lerp(0.12, 1, flicker));
+  beam.visible = t > 0 && t < 1;
+  beam.scale.set(Math.max(0.02, wide), tall, 1);
+  beam.material.opacity = Math.min(1, t / 0.06) * lerp(1, 0.16, open) * (1 - text);
+  line.material.opacity = open * 0.9;
+}
+
 export class Details {
-  constructor({ world, furniture, info, sway, camera, calm, say }) {
-    Object.assign(this, { world, furniture, info, sway, camera, calm, say });
+  constructor({ world, furniture, info, camera, calm, say }) {
+    Object.assign(this, { world, furniture, info, camera, calm, say });
     this.groups = new Map();
     this.current = null;
     this.items = [...furniture.values()].filter(f => info[f.userData.object]);
@@ -74,17 +91,21 @@ export class Details {
     const data = this.info[f.userData.object], b = f.geometry.boundingBox, w = b.max.x - b.min.x;
     const h = f.userData.type === 'sign' ? b.max.y - b.min.y : 1.1;
     group = new THREE.Group();
-    group.userData = { f, front: b.max.z, cards: [], clock: 0 };
+    group.userData = { f, cards: [], clock: 0 };
     places(data.cards.length, w, h, wide).forEach((p, i) => {
-      const material = new THREE.MeshBasicMaterial({ map: paint(data.cards[i], data.color, p.w, p.h), transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+      const material = new THREE.MeshBasicMaterial({ map: paint(data.cards[i], data.color, p.w, p.h), transparent: true, depthTest: false, depthWrite: false });
       const card = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.h), material);
+      const beam = new THREE.Mesh(card.geometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(data.color).lerp(new THREE.Color(0xffffff), 0.75), transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
       const line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)),
         new THREE.LineBasicMaterial({ color: data.color, transparent: true, opacity: 0, depthTest: false }));
-      line.frustumCulled = false;
-      card.renderOrder = 22 + i; line.renderOrder = 21;
+      card.renderOrder = 22 + i; beam.renderOrder = 22.5 + i; line.renderOrder = 21;
       const from = wide ? { x: Math.sign(p.x) * w * 0.36, y: p.y * 0.4 + 0.9 } : { x: p.x, y: 1.5 + Math.sign(p.y - 1.5) * h * 0.36 };
-      group.add(line, card);
-      group.userData.cards.push({ card, line, p, from, wide, t: 0, v: 0 });
+      for (const o of [card, beam]) { o.position.set(p.x, p.y, b.max.z + p.z); o.rotation.y = p.turn; }
+      const a = line.geometry.attributes.position;
+      a.setXYZ(0, from.x, from.y, b.max.z + 0.01);
+      a.setXYZ(1, p.x - (wide ? Math.sign(p.x) * p.w * 0.5 : 0), p.y, b.max.z + p.z);
+      group.add(line, card, beam);
+      group.userData.cards.push({ card, beam, line, p, t: 0 });
     });
     group.visible = false;
     this.world.add(group);
@@ -123,7 +144,7 @@ export class Details {
 
   clear() {
     this.current = null;
-    for (const g of this.groups.values()) { g.visible = false; for (const c of g.userData.cards) c.t = c.v = 0; }
+    for (const g of this.groups.values()) { g.visible = false; for (const c of g.userData.cards) c.t = 0; }
   }
 
   // 動いているあいだ true
@@ -132,38 +153,20 @@ export class Details {
     for (const g of this.groups.values()) {
       const u = g.userData, on = g === this.current;
       if (!on && !g.visible) continue;
-      g.visible = true;
       u.clock += dt;
       g.position.copy(u.f.position);
       g.rotation.y = u.f.rotation.y;
-      const push = this.sway.value(0).clone().applyAxisAngle(THREE.Object3D.DEFAULT_UP, -u.f.rotation.y);
-      const drift = this.calm.matches ? 0 : 1 - THREE.MathUtils.smoothstep(u.clock, HOVER - 2, HOVER);
-      let left = 0;
+      let left = false;
       u.cards.forEach((q, i) => {
-        // 出るときは順番に飛び出して少し行き過ぎ、消えるときはすばやく引っこむ
-        // 動きを減らす設定では順番を待たない（待つと、動きがないと見なされて、出る前に描画が止まる）
-        const goal = on && (this.calm.matches || u.clock > i * 0.07) ? 1 : 0;
-        if (this.calm.matches || !on) { q.t += (goal - q.t) * (1 - Math.exp(-dt * 16)); q.v = 0; }
-        else for (let k = 0, n = Math.ceil(dt * 200); k < n; k++) { q.v += ((goal - q.t) * 170 - q.v * 14) * dt / n; q.t += q.v * dt / n; }
-        if (Math.abs(goal - q.t) + Math.abs(q.v) * 0.05 > 0.004) busy = true; else { q.t = goal; q.v = 0; }
-        left += Math.abs(q.t);
-        const { p, card, from } = q, t = this.calm.matches ? 1 : q.t, lag = 1.1 + i * 0.35;
-        const x = from.x + (p.x - from.x) * t + push.x * lag * 0.45;
-        const y = from.y + (p.y - from.y) * t + Math.sin(u.clock * 1.7 + i * 2.1) * 0.012 * drift;
-        const z = u.front + p.z * t + push.z * lag * 0.6;
-        card.position.set(x, y, z);
-        card.rotation.set(push.z * 0.5, p.turn * t + push.x * 0.6 + Math.sin(u.clock * 1.2 + i) * 0.025 * drift, -push.x * 0.35);
-        const size = Math.max(0.02, t);
-        card.scale.set(size, Math.max(0.02, Math.min(1.05, t * 1.4 - 0.4)), 1);
-        card.material.opacity = Math.max(0, Math.min(1, this.calm.matches ? q.t : q.t * 1.6 - 0.2));
-        const a = q.line.geometry.attributes.position;
-        a.setXYZ(0, from.x, from.y, u.front + 0.01);
-        a.setXYZ(1, x - (q.wide ? Math.sign(p.x) * p.w * 0.5 * size : 0), y, z);
-        a.needsUpdate = true;
-        q.line.material.opacity = card.material.opacity * 0.9;
+        // 出るときは少しずつ順番に、消えるときは一緒に、逆の順で短く。動きを減らす設定では、すぐに出し入れする
+        if (this.calm.matches) q.t = on ? 1 : 0;
+        else if (!on) q.t = Math.max(0, q.t - dt / OFF);
+        else if (u.clock > i * STEP) q.t = Math.min(1, q.t + Math.min(dt, u.clock - i * STEP) / ON);
+        if (q.t !== (on ? 1 : 0)) busy = true;
+        if (q.t > 0) left = true;
+        power(q);
       });
-      if (!on && left < 0.03) { g.visible = false; for (const q of u.cards) q.t = q.v = 0; }
-      if (on && drift > 0) busy = true;
+      g.visible = on || left;
     }
     return busy;
   }
