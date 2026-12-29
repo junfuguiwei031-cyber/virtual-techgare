@@ -529,7 +529,7 @@ export class Hologram {
   view(fov, bounds, isFree) {
     if (!this.table.visible) return null;
     this.follow();
-    const { x, z } = this.group.position, tan = Math.tan(THREE.MathUtils.degToRad(fov / 2)), aspect = this.camera.aspect, look = this.top + 0.55;
+    const { x, y: top, z } = this.group.position, tan = Math.tan(THREE.MathUtils.degToRad(fov / 2)), aspect = this.camera.aspect, look = top + 0.55;
     const far = Math.max(aspect > 1 ? 0.84 / tan : 0, (aspect > 1 ? 0.98 : 0.9) / (tan * aspect)) + 0.05;
     let best = null, score = Infinity;
     for (const turn of [0, 0.2, -0.2, 0.4, -0.4]) for (const k of [1, 0.92, 1.12, 0.84, 0.75, 0.65]) {
@@ -539,7 +539,7 @@ export class Hologram {
       if (s < score) { score = s; best = { x: px, z: pz }; }
     }
     best ||= { x: x + Math.sin(this.table.rotation.y) * far * 0.6, z: z + Math.cos(this.table.rotation.y) * far * 0.6 };
-    const dx = x - best.x, dz = z - best.z, y = this.top + 0.72;
+    const dx = x - best.x, dz = z - best.z, y = top + 0.72;
     return { id: 'board', name: NAME, x: best.x, y, z: best.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(look - y, Math.hypot(dx, dz)) };
   }
 

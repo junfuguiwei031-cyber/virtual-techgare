@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stack } from './details.js';
 
 const near = (angle, base) => base + Math.atan2(Math.sin(angle - base), Math.cos(angle - base));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -35,13 +36,14 @@ export class Tour {
     if (!view.item) return { x: view.x, y: view.y, z: view.z, yaw: view.yaw, pitch: view.pitch };
     const f = view.item, grid = this.getGrid(), y = this.room.eyeHeight;
     f.updateWorldMatrix(true, false);
-    const box = f.geometry.boundingBox, target = new THREE.Vector3((box.min.x + box.max.x) / 2, f.userData.type === 'sign' ? 1.5 : 1.5, box.max.z).applyMatrix4(f.matrixWorld);
+    const box = f.geometry.boundingBox, target = new THREE.Vector3((box.min.x + box.max.x) / 2, 1.5, box.max.z).applyMatrix4(f.matrixWorld);
     const w = box.max.x - box.min.x, h = f.userData.type === 'sign' ? box.max.y - box.min.y : 1.2;
     const tan = Math.tan(THREE.MathUtils.degToRad(this.fov / 2));
+    const info = this.info[f.userData.object], pile = info && this.camera.aspect <= 1 && f.userData.type === 'sign' ? stack(info.cards.length, h, f.position.y, this.room.ceilingHeight) : { middle: 0, half: 0 };
     // 浮かぶ説明のカード（横長の画面では左右、縦長では上下）まで入る距離をとる
     const cards = !this.info[f.userData.object] ? 0
       : this.camera.aspect > 1 ? (w / 2 + 0.7) / (tan * this.camera.aspect) + 0.38
-        : Math.max(0.79 / (tan * this.camera.aspect) + 0.28, (h / 2 + 0.95) / (tan * 0.78) + 0.25);
+        : Math.max(0.79 / (tan * this.camera.aspect) + 0.28, Math.max(h / 2 + 0.95, pile.half + 0.06) / (tan * 0.78) + 0.25);
     const fit = Math.max(1.15, cards, h / 2 / tan * 1.95, w / 2 / (tan * this.camera.aspect) * 1.18);
     const others = [...this.furniture.values()].filter(o => o.visible && o !== f);
     const ray = new THREE.Raycaster(), from = new THREE.Vector3(), aim = new THREE.Vector3();
@@ -52,7 +54,7 @@ export class Tour {
       let hidden = 0;
       for (const u of [-0.42, 0, 0.42]) for (const v of [-0.38, 0, 0.38]) {
         from.set(x, y, z);
-        aim.set(target.x + Math.cos(f.rotation.y) * u * w, 1.5 + v * h, target.z - Math.sin(f.rotation.y) * u * w).sub(from);
+        aim.set(target.x + Math.cos(f.rotation.y) * u * w, target.y + v * h, target.z - Math.sin(f.rotation.y) * u * w).sub(from);
         const far = aim.length();
         ray.set(from, aim.normalize());
         ray.far = far - 0.06;
@@ -63,7 +65,7 @@ export class Tour {
     }
     best ||= grid.nearestFree(target.x + Math.sin(f.rotation.y) * fit, target.z + Math.cos(f.rotation.y) * fit);
     const dx = target.x - best.x, dz = target.z - best.z;
-    return { x: best.x, y, z: best.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(target.y - y, Math.hypot(dx, dz)) };
+    return { x: best.x, y, z: best.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(target.y + pile.middle - y, Math.hypot(dx, dz)) };
   }
 
   begin(eye) { this.active = true; this.eye = { roll: 0, ...eye }; }

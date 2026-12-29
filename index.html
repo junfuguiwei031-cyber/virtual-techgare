@@ -56,7 +56,7 @@ dt{font-weight:700}dd{margin:0}
 #tools{right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;max-width:calc(100% - 32px)}
 #tools button{padding:0 18px;border-radius:4px;background:var(--paper);font-weight:700;font-size:15px}
 #tools #edit{background:var(--go);color:#fff}
-.editing #tools,.editing #stick,.editing #modes,.touring #stick{visibility:hidden!important}
+.editing #tools,.editing:not(.placing) #stick,.editing #modes,.touring #stick{visibility:hidden!important}
 .touring #view{cursor:default}.touring #home{display:none}
 #modes{left:max(16px,env(safe-area-inset-left));top:max(16px,env(safe-area-inset-top));display:flex;padding:4px;border-radius:6px;background:var(--paper)}
 #modes button{padding:0 16px;min-height:40px;border-radius:4px;background:none;font-weight:700;font-size:15px}
@@ -95,6 +95,26 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
 #zoom{position:absolute;right:calc(100% + 12px);bottom:14px;display:grid;gap:6px}
 #panel #zoom button{width:44px;padding:0;font-size:20px;background:var(--paper)}
 @media (max-width:760px){.editing #view{right:0;width:100%;height:52%}#panel{top:52%;left:0;width:auto}#zoom{right:12px;bottom:calc(100% + 12px)}#panel header{padding:10px 14px}#body{padding:10px 14px 20px}#panel h2{display:none}}
+/* 歩く視点の模様替え。一覧は、開いたときだけ重ねて出す */
+.editing.placing #view{right:0;width:100%;height:100%}
+.placing:not(.listing) #panel{visibility:hidden}
+#panel #to-walk{width:100%}
+.placing #zoom,.placing #board-aim,.placing #works-aim{display:none}
+#place{visibility:hidden}.placing:not(.listing) #place{visibility:visible}
+#place button{padding:0 14px;border-radius:4px;background:var(--paper);font-weight:700;font-size:15px}
+#place button:active{background:#e0d8c7}
+#place [hidden]{display:none}
+#place [aria-disabled=true]{opacity:.45;cursor:default}
+#place kbd{margin-left:8px;padding:0 6px;border-radius:3px;background:#ece6d9;font:inherit;font-size:13px;font-weight:500}
+#place-top{position:fixed;right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));display:flex;gap:8px}
+#place-esc{align-self:center;padding:3px 10px;border-radius:4px;background:rgba(35,32,27,.78);color:#fff;font-size:14px;font-weight:700}
+#place-acts{position:fixed;left:0;right:0;margin:auto;bottom:28px;width:fit-content;display:flex;gap:8px}
+#place #place-grab{background:var(--go);color:#fff}#place #place-grab kbd{background:rgba(255,255,255,.2)}
+#place-aim{position:fixed;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;border:2px solid var(--ink);pointer-events:none}
+#place-aim.on{width:22px;height:22px;margin:-11px;background:rgba(127,235,255,.35);border:3px solid #46f2ff}
+#place-name{position:fixed;left:0;right:0;top:calc(50% + 26px);margin:auto;width:fit-content;max-width:calc(100% - 32px);padding:4px 12px;border-radius:4px;background:rgba(35,32,27,.78);color:#fff;font-size:15px;font-weight:700;pointer-events:none}
+#place-name.warn{background:#b32508}
+@media (any-pointer:coarse){#place-acts{left:auto;right:max(16px,env(safe-area-inset-right));bottom:max(28px,env(safe-area-inset-bottom));width:190px;display:grid;grid-template-columns:1fr 1fr}#place-acts button{padding:0 6px}#place #place-grab{grid-column:1/3;min-height:56px;font-size:18px}}
 #stick{left:max(24px,env(safe-area-inset-left));bottom:max(28px,env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;background:rgba(35,32,27,.38);border:2px solid rgba(255,253,248,.8);touch-action:none;display:grid;place-items:center}
 #stick i{width:54px;height:54px;border-radius:50%;background:var(--paper)}
 @media (any-pointer:coarse){.inside #stick{visibility:visible}}
@@ -146,6 +166,7 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
   #panel button{padding:0 8px;font-size:14px}
   #body{padding:8px 12px max(12px,env(safe-area-inset-bottom))}
   #selected{position:static;margin-bottom:10px;padding:8px}
+  #place-acts{bottom:max(12px,env(safe-area-inset-bottom))}
   #zoom{right:calc(100% + 10px);bottom:max(12px,env(safe-area-inset-bottom))}
   #board{width:min(520px,calc(100% - 2 * max(12px,env(safe-area-inset-left),env(safe-area-inset-right))));max-height:calc(100% - 2 * max(10px,env(safe-area-inset-top),env(safe-area-inset-bottom)));padding:16px 18px 20px}
   #board[open]{display:flex;flex-direction:column}
@@ -184,12 +205,19 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
 <div id="modes" role="group" aria-label="見方の切り替え"><button id="mode-walk" type="button" aria-pressed="true">歩く</button><button id="mode-tour" type="button" aria-pressed="false">視点を選ぶ</button></div>
 <nav id="views" aria-label="見る場所"><button id="view-prev" type="button" aria-label="前の場所">‹</button><div id="view-list"></div><button id="view-next" type="button" aria-label="次の場所">›</button></nav>
 <div id="tools"><button id="edit" type="button" hidden>模様替え</button><button id="home" type="button">最初の場所へ</button></div>
+<div id="place" role="group" aria-label="歩く視点の模様替え">
+  <i id="place-aim" aria-hidden="true"></i>
+  <p id="place-name" aria-live="polite"></p>
+  <div id="place-top"><span id="place-esc" hidden>Escで矢印を出すと押せます</span><button id="place-list" type="button">家具の一覧・保存<kbd class="keys">F</kbd></button><button id="place-view" type="button">上から見る</button><button id="place-end" type="button">終わる</button></div>
+  <div id="place-acts"><button id="place-undo" type="button">元に戻す</button><button id="place-redo" type="button">やり直す</button><button id="place-left" type="button">左へ回す</button><button id="place-right" type="button">右へ回す<kbd class="keys">R</kbd></button><button id="place-rise" type="button">上げる<kbd class="keys">Shift＋ホイール</kbd></button><button id="place-sink" type="button">下げる</button><button id="place-stow" type="button">しまう<kbd class="keys">Delete</kbd></button><button id="place-cancel" type="button">やめる<kbd class="keys">Esc</kbd></button><button id="place-grab" type="button">持つ<kbd class="keys">クリック</kbd></button></div>
+</div>
 <section id="panel" aria-label="模様替え">
   <div id="zoom"><button id="zoom-in" type="button" aria-label="拡大">＋</button><button id="zoom-out" type="button" aria-label="縮小">−</button></div>
   <header>
     <h2>模様替え</h2>
     <p id="state"></p>
-    <div class="row"><button id="save" type="button">保存して反映</button><button id="walk" type="button">歩いて確かめる</button></div>
+    <div class="row"><button id="save" type="button">保存して反映</button><button id="walk" type="button">模様替えを終わる</button></div>
+    <div class="row"><button id="to-walk" type="button">歩く視点で置く</button></div>
     <div class="row"><button id="undo" type="button">元に戻す</button><button id="redo" type="button">やり直す</button></div>
     <p id="note" aria-live="polite"></p>
   </header>
@@ -198,6 +226,7 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
     <div id="selected" hidden>
       <p id="selected-name"></p>
       <div class="row"><button id="turn-left" type="button">左へ15°</button><button id="turn-right" type="button">右へ15°</button><button id="turn-quarter" type="button">90°</button></div>
+      <div class="row"><button id="rise" type="button">5cm上げる</button><button id="sink" type="button">5cm下げる</button></div>
       <div class="row"><button id="stow" type="button">しまう</button></div>
     </div>
     <div id="groups"></div>

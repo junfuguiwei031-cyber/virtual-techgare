@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WalkGrid } from './grid.js';
 import { makeSign, makeMarker } from './signs.js';
+import { setHeight } from './layout.js';
 
 async function download(url, onProgress) {
   const res = await fetch(url);
@@ -115,10 +116,12 @@ export async function loadRoom(room, onProgress) {
     const item = info.type === 'sign' ? makeSign(info) : library.getObjectByName(place.object).clone();
     if (info.type === 'cord') item.add(makeMarker());
     item.name = place.id;
-    item.position.set(place.x, info.type === 'cord' ? room.ceilingHeight : 0, place.z);
+    item.position.set(place.x, 0, place.z);
     item.rotation.y = place.yaw;
     item.visible = place.shown;
-    item.userData = { ...place, type: info.type, label: info.name };
+    const cord = info.type === 'cord';
+    item.userData = { ...place, type: info.type, label: info.name, base: cord ? room.ceilingHeight : 0, fixed: cord };
+    setHeight(item, place.y);
     scene.add(item);
     furniture.set(place.id, item);
   }

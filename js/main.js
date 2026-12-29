@@ -3,6 +3,7 @@ import { loadRoom, buildGrid } from './room.js';
 import { Walker } from './walker.js';
 import { Controls } from './controls.js';
 import { Editor } from './editor.js';
+import { Carry, escape } from './carry.js';
 import { Tour } from './tour.js';
 import { Sway } from './sway.js';
 import { Details } from './details.js';
@@ -87,17 +88,21 @@ async function start(kept = {}) {
   let running = false, last = 0, baseFov = 65, board = null, later = 0;
   const draw = () => {
     board?.follow();
-    if (editor.active) { editor.look(); renderer.render(world, editor.camera); return; }
+    if (editor.top) { editor.look(); renderer.render(world, editor.camera); return; }
     const e = eyeNow();
     const fov = baseFov + (tour.active ? tour.rush * 16 : 0);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.position.set(e.x, e.y, e.z);
     camera.rotation.set(e.pitch, e.yaw, e.roll || 0);
+    // 歩く視点の模様替えでは、浮かぶ板が家具を隠さないようにする。机の上のノートPCは、物を置く目安になるので残す
+    const hide = board && editor.walking ? board.group.children.filter(o => o !== board.laptop && o.visible) : [];
+    for (const o of hide) o.visible = false;
     renderer.render(world, camera);
+    for (const o of hide) o.visible = true;
   };
   const still = new THREE.Vector3();
   const tick = now => {
-    if (editor.active) { running = false; return; }
+    if (editor.top) { running = false; return; }
     const dt = Math.min(tour.active ? 0.05 : 0.1, (now - last) / 1000);
     last = now;
     clock += dt;
@@ -108,7 +113,8 @@ async function start(kept = {}) {
       const input = controls.read(dt);
       walker.look(input.turnX, input.turnY);
       busy = walker.step(dt, input) || controls.active;
-      if (arcade?.inPlaza) {
+      if (editor.active) hand.step();             // 歩く視点の模様替え。説明カードは出さない
+      else if (arcade?.inPlaza) {
         arcade.details.near(walker, arcade.nearEntrance(walker) ? arcade.returnGate : null);
       } else {
         details.near(walker, arcade?.nearEntrance(walker) ? arcade.sign : null);
@@ -126,7 +132,7 @@ async function start(kept = {}) {
     if (arcade?.details) busy = arcade.details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
     const shine = board ? board.step(dt, {
-      eye: tour.active ? tour.eye : walker, active: inside() && !SCREEN,
+      eye: tour.active ? tour.eye : walker, active: inside() && !SCREEN && !editor.active,
       view: !tour.active || leaving ? null : tour.current === 'board' && (!tour.move || tour.move.cut || tour.move.short) ? 'on' : 'off'
     }) : 0;
     if (shine === 2) busy = true;
@@ -175,7 +181,7 @@ async function start(kept = {}) {
     sway.jump(tour.velocity);
     if (!leaving) focusView();
   } });
-  const details = new Details({ world, furniture, info, camera, calm: tour.calm, say: text => { $('info-text').textContent = text; } });
+  const details = new Details({ world, furniture, info, camera, calm: tour.calm, ceiling: room.ceilingHeight, say: text => { $('info-text').textContent = text; } });
   // 作品や記事を見ているあいだは、歩く操作を止めてマウスの矢印を戻す。返した関数で、とじたときに元へ戻す
   const pause = () => {
     const was = controls.locked;
@@ -279,7 +285,17 @@ async function start(kept = {}) {
     $('state').textContent = dirty ? '未保存の変更があります' : '保存した配置と同じです';
     $('edit').textContent = dirty ? '模様替えに戻る（未保存）' : '模様替え';
   };
-  const editor = new Editor({ canvas, room, world, furniture, list, ceiling, draw, onChange: showSave });
+  const editor = new Editor({ canvas, room, world, furniture, list, ceiling, draw, onChange: () => { showSave(); if (editor.walking) rebuild(); } });
+  // 歩く視点での模様替え。一覧を開いているあいだは、歩く操作を止める
+  const hand = editor.hand = new Carry({
+    editor, walker, controls, canvas, world, room, wake: () => wake(), onLift: () => rebuild(), extras: board ? [{ thing: board.laptop, of: desk }] : [],
+    onList: (on, e) => {
+      page.toggle('listing', on);
+      controls.release();
+      controls.enabled = !on;
+      if (on) { controls.free(); editor.refresh(); } else { controls.capture(e); canvas.focus({ preventScroll: true }); }
+    }
+  });
 
   const resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -296,25 +312,52 @@ async function start(kept = {}) {
   };
   // 家具の配置が変わったら、通れる場所を作り直す
   const rebuild = () => {
+    const held = hand.held;                       // 持っている家具にはぶつからない
+    if (held) held.visible = false;
     roomGrid = walkGrid();
+    if (held) held.visible = true;
     if (arcade?.inPlaza) return;
     walker.grid = roomGrid;
-    walker.place({ x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch });
+    const out = editor.active ? escape(roomGrid, walker.x, walker.z) : null;   // 置いた家具に閉じこめられたら、外へ出す
+    walker.place({ ...(out || { x: walker.x, z: walker.z }), yaw: walker.yaw, pitch: walker.pitch });
+  };
+  // 歩く視点と上からの図の切り替え
+  const setPlacing = on => {
+    hand.stop();
+    controls.release();
+    if (!on) controls.free();
+    controls.enabled = on;
+    page.toggle('placing', on);
+    people.group.visible = on;
+    $('to-walk').textContent = on ? '一覧を閉じる' : '歩く視点で置く';
+    editor.open(on);
+    resize();
+    if (on) hand.start();
+    canvas.focus({ preventScroll: true });
   };
   const setEditing = on => {
     if (on === editor.active || (on && arcadeBusy())) return;
     dropTour();
     if (on) talk?.close();
-    controls.release();
-    controls.free();
-    controls.enabled = !on;
     page.toggle('editing', on);
     sway.rest();
     details.clear();
     board?.rest();
-    people.group.visible = !on;
-    if (on) editor.open(); else { editor.close(); rebuild(); }
-    resize();
+    if (on) setPlacing(true);
+    else {
+      hand.stop();
+      controls.release();
+      controls.free();
+      controls.enabled = true;
+      page.remove('placing');
+      people.group.visible = true;
+      rebuild();
+      editor.close();
+      // ゲートの中に立ったまま終えたときは、手前へ出す（そのまま広場へ移ってしまわないように）
+      const gate = arcade?.sign;
+      if (gate?.visible && Math.hypot(walker.x - gate.position.x, walker.z - gate.position.z) < 0.75) { const { x, z } = arcade.returnSpot(); walker.place({ x, z, yaw: walker.yaw, pitch: walker.pitch }); }
+      resize();
+    }
     showSave();
     canvas.focus({ preventScroll: true });
   };
@@ -407,8 +450,10 @@ async function start(kept = {}) {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); visitNext(e.key === 'ArrowRight' ? 1 : -1); }
     else if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) stopTour();
   });
-  $('edit').onclick = () => setEditing(true);
-  $('walk').onclick = () => { setEditing(false); wake(); };
+  $('edit').onclick = e => { setEditing(true); if (editor.active) controls.capture(e); };
+  $('walk').onclick = $('place-end').onclick = () => { setEditing(false); wake(); };
+  $('place-view').onclick = () => setPlacing(false);
+  $('to-walk').onclick = e => { if (editor.walking) hand.list(false, e); else { setPlacing(true); controls.capture(e); } };
   $('save').onclick = async () => {
     if (!store.canSave) { editor.say('ここでは保存できません。「配置データをコピー」を使ってください。'); return; }
     if (saving || !editor.dirty) return;

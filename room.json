@@ -12,7 +12,7 @@
   "cellSize": 0.05,
   "bodyRadius": 0.18,
   "obstacleHeight": [0.12, 1.7],
-  "eyeHeight": 1.55,
+  "eyeHeight": 1.30,
   "walkSpeed": 1.7,
   "runSpeed": 3.2,
   "start": { "x": 0.6, "z": 4.2, "yaw": 0, "pitch": -0.04 },

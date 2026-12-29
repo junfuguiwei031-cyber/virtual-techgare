@@ -2,9 +2,15 @@
 const PATH = 'layout/current';
 const number = v => typeof v === 'number' && Number.isFinite(v);
 
-export const readItems = furniture => Object.fromEntries([...furniture].map(([id, f]) => [id, {
-  x: +f.position.x.toFixed(4), z: +f.position.z.toFixed(4), yaw: +f.rotation.y.toFixed(4), shown: f.visible
-}]));
+// y は、もとの高さ（userData.base。床の物と看板は 0、天井コードは天井）から変えたときだけ書く。y がないデータは、もとの高さと読む
+export const readItems = furniture => Object.fromEntries([...furniture].map(([id, f]) => {
+  const item = { x: +f.position.x.toFixed(4), z: +f.position.z.toFixed(4), yaw: +f.rotation.y.toFixed(4), shown: f.visible }, y = +f.position.y.toFixed(4);
+  if (y !== f.userData.base) item.y = y;
+  return [id, item];
+}));
+
+// 高さを決める。天井コードとゲームハブ（userData.fixed）は、いつも、もとの高さ
+export const setHeight = (f, y) => { f.position.y = number(y) && !f.userData.fixed ? y : f.userData.base; };
 
 export function applyItems(furniture, items) {
   for (const [id, p] of Object.entries(items || {})) {
@@ -12,6 +18,7 @@ export function applyItems(furniture, items) {
     if (!f || !p || !number(p.x) || !number(p.z) || !number(p.yaw)) continue;
     f.position.x = p.x;
     f.position.z = p.z;
+    setHeight(f, p.y);
     f.rotation.y = p.yaw;
     f.visible = p.shown === true;
   }

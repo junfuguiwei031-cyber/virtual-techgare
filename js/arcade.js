@@ -1008,12 +1008,18 @@ export class Arcade {
     // 模様替えで壁に付けるときに使う（editor.js）。看板（厚さ0.05m）より厚い分に、壁の横レールや柱に食い込まないための、手前へ2cmを足す
     sign.userData.thick = ROOM_GATE.depth - 0.05 + 0.02 * 2;
     sign.userData.reach = 0.5;
+    // 床に立つ物なので、高さは床のまま変えない（layout.js、editor.js）
+    const oldY = sign.position.y;
+    sign.userData.fixed = true;
+    sign.position.y = 0;
     const undo = () => {
       sign.remove(roomGate.model);
       sign.geometry = oldGeo;
       sign.material = oldMaterial;
       delete sign.userData.thick;
       delete sign.userData.reach;
+      sign.userData.fixed = false;
+      sign.position.y = oldY;
       oldGeo.computeBoundingBox();
     };
     try {

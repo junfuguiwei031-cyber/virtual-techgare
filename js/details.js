@@ -61,6 +61,20 @@ function places(count, w, h, wide) {
   ].slice(0, count);
 }
 
+// 縦長の画面で、看板を rise（m）だけ上下に動かしたときの、カードの高さ。床や天井につかえる側には置かず、空いている側へ並べる
+// middle：看板のまん中から見た、カードと看板全体のまん中の高さ、half：その全体の高さの半分（tour.js が、見る向きと距離に使う）
+export function stack(count, h, rise, ceiling) {
+  const at = n => Array.from({ length: count }, (_, i) => (i < n ? 1.77 + h / 2 + (n - 1 - i) * 0.48 : 1.3 - h / 2 - (i - n) * 0.48));
+  const ends = ys => [Math.min(1.5 - h / 2, ...ys.map(y => y - 0.21)), Math.max(1.5 + h / 2, ...ys.map(y => y + 0.21))];
+  let ys = at(1), least = Infinity;
+  if (rise) for (const n of [1, 2, 0, 3].filter(n => n <= count)) {
+    const [low, high] = ends(at(n)), over = Math.max(0, 0.05 - low - rise) + Math.max(0, high + rise - ceiling + 0.05);
+    if (over < least - 0.02) { least = over; ys = at(n); }
+  }
+  const [low, high] = ends(ys);
+  return { ys, middle: rise ? (low + high) / 2 - 1.5 : 0, half: rise ? (high - low) / 2 : 0 };
+}
+
 // カード1枚を、電源の入り具合 q.t（0〜1）の見た目にする。横線 → 上下に開く → 弱く1回だけちらついて文字が映る
 function power({ card, beam, line, p, t }) {
   const { smoothstep, lerp } = THREE.MathUtils;
@@ -77,8 +91,9 @@ function power({ card, beam, line, p, t }) {
 }
 
 export class Details {
-  constructor({ world, furniture, info, camera, calm, say }) {
-    Object.assign(this, { world, furniture, info, camera, calm, say });
+  // ceiling：部屋の天井の高さ（m）。看板の高さを変えたとき、カードが床や天井からはみ出さないようにする
+  constructor({ world, furniture, info, camera, calm, say, ceiling = Infinity }) {
+    Object.assign(this, { world, furniture, info, camera, calm, say, ceiling });
     this.groups = new Map();
     this.current = null;
     this.items = [...furniture.values()].filter(f => info[f.userData.object]);
@@ -91,7 +106,7 @@ export class Details {
     const data = this.info[f.userData.object], b = f.geometry.boundingBox, w = b.max.x - b.min.x;
     const h = f.userData.type === 'sign' ? b.max.y - b.min.y : 1.1;
     group = new THREE.Group();
-    group.userData = { f, cards: [], clock: 0 };
+    group.userData = { f, cards: [], clock: 0, h, wide, rise: 0, shift: 0 };
     places(data.cards.length, w, h, wide).forEach((p, i) => {
       const material = new THREE.MeshBasicMaterial({ map: paint(data.cards[i], data.color, p.w, p.h), transparent: true, depthTest: false, depthWrite: false });
       const card = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.h), material);
@@ -147,6 +162,20 @@ export class Details {
     for (const g of this.groups.values()) { g.visible = false; for (const c of g.userData.cards) c.t = 0; }
   }
 
+  // 看板の高さが変わったとき、カードの高さと線を決め直す
+  arrange(u) {
+    const rise = u.rise = u.f.position.y, ys = u.wide ? u.cards.map(q => q.p.y) : stack(u.cards.length, u.h, rise, this.ceiling).ys;
+    const low = Math.min(...u.cards.map((q, i) => ys[i] - q.p.h / 2)), high = Math.max(...u.cards.map((q, i) => ys[i] + q.p.h / 2));
+    u.shift = Math.max(Math.min(0, 0.05 - low), Math.min(Math.max(0, this.ceiling - 0.05 - high), rise)) - rise;
+    u.cards.forEach((q, i) => {
+      const y = ys[i], a = q.line.geometry.attributes.position;
+      q.card.position.y = q.beam.position.y = y;
+      a.setY(0, (u.wide ? y * 0.4 + 0.9 : 1.5 + Math.sign(y - 1.5) * u.h * 0.36) - u.shift);
+      a.setY(1, y);
+      a.needsUpdate = true;
+    });
+  }
+
   // 動いているあいだ true
   step(dt) {
     let busy = false;
@@ -155,6 +184,9 @@ export class Details {
       if (!on && !g.visible) continue;
       u.clock += dt;
       g.position.copy(u.f.position);
+      // 看板と一緒に上下させ、床と天井の間に収める。線の根元は看板から離さない
+      if (u.rise !== u.f.position.y) this.arrange(u);
+      g.position.y += u.shift;
       g.rotation.y = u.f.rotation.y;
       let left = false;
       u.cards.forEach((q, i) => {
