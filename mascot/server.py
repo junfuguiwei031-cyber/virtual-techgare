@@ -4,7 +4,7 @@
 動き方は2つ。
 - 既定：招待が必要。招待の合言葉で /join した人にだけ、署名した札を渡す。/log、/say、管理の操作は札が要る。
   秘密はリポジトリの外の設定ファイル（MASCOT_SECRETS、既定 ~/techgare-mascot-private/secrets.json）から読む。
-  使う道（/join /log /say /here /admin/...）にだけ答え、ページやファイルは配らない。
+  使う道（/join /log /say /here /post /admin/...）にだけ答え、ページやファイルは配らない。
 - TRIAL=1：招待なしの試作。このPCの中（Host が 127.0.0.1 / localhost）からだけ使える。
 
 待ち受けはどちらも 127.0.0.1 だけ。ポートは PORT、AIの接続先は AI_URL、話せる時間は OPEN_HOURS で変えられる。
@@ -40,6 +40,11 @@ HERES = 900             # 1人が1分にアバターの位置を送れる回数�
 HERE_TABS = 3           # 1人が同時に開ける画面の数
 HERE_MAX = 100          # 部屋に出せるアバターの数
 HERE_GONE = 12          # この秒数届かない人は、いなくなったとみなす
+POST_TEXT = 200         # 提案1件の長さ（字）
+POST_MINUTE = 2         # 1人が1分に送れる提案の数
+POST_DAY = 10           # 1人が1日に送れる提案の数
+POST_ALL_DAY = 100      # 全体で1日に送れる提案の数
+POST_KEEP = 300         # 取っておく提案の数（読んだものも含む）。いっぱいになったら、消すまで受け取らない
 DAYS = 30               # 札の有効期限（日）
 GRACE = 60              # 夜に最後の返事を出してから、全部消すまでの秒数（読み終わるための時間）
 
@@ -58,7 +63,7 @@ now = time.time         # 時計（試験では差し替える）
 
 def configure(env=os.environ):
     """環境変数から設定を読む。起動するときと、試験のときに呼ぶ。"""
-    global TRIAL, PORT, AI, OPENS, CLOSES, HOURS, SECRETS_PATH, ORIGINS
+    global TRIAL, PORT, AI, OPENS, CLOSES, HOURS, SECRETS_PATH, POSTS_PATH, ORIGINS
     TRIAL = env.get("TRIAL") == "1"
     PORT = int(env.get("PORT", "8092"))
     AI = env.get("AI_URL", "http://127.0.0.1:8091/v1/chat/completions")
@@ -66,6 +71,8 @@ def configure(env=os.environ):
     HOURS = env.get("OPEN_HOURS", "7-22")
     OPENS, CLOSES = (0, 24) if HOURS == "always" else map(int, HOURS.split("-"))
     SECRETS_PATH = Path(env.get("MASCOT_SECRETS") or Path.home() / "techgare-mascot-private" / "secrets.json")
+    # 提案ポストの中身。リポジトリの外の、秘密と同じフォルダーに置く
+    POSTS_PATH = Path(env.get("MASCOT_POSTS") or SECRETS_PATH.parent / "posts.json")
     # 試すときだけ、ほかの部屋のページ（http://127.0.0.1:N など）も許す。カンマ区切り
     extra = {o.strip() for o in env.get("MASCOT_ORIGINS", "").split(",") if o.strip()}
     for o in extra:
@@ -474,8 +481,105 @@ class People:
             return {p["id"]: p["spot"] for k, p in self.all.items() if k != (who, tab)}
 
 
+# ---- 提案ポスト ----
+
+def tidy_post(text):
+    """提案の文。改行は残し、行の中は会話と同じ文字の決まりにそろえる。続く空の行は1つにする。"""
+    lines = [re.sub(" +", " ", tidy(l)).strip() for l in re.split("\r\n|[\r\n]", text)]
+    return re.sub("\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+class PostBox:
+    """部屋の人から届いた提案。読めるのは管理者だけで、ほかの人には、読んでいない提案があるかどうかだけを返す。
+    文と届いた時刻だけをファイルに置く。だれの札かはファイルに書かず、回数と重なりを調べるためにメモリだけで使う。AIにも渡さない。"""
+    def __init__(self, path):
+        self.path, self.lock = Path(path), threading.Lock()
+        self.items, self.next, self.ok = [], 1, True
+        self.minute, self.daily, self.sent = Window(POST_MINUTE, 60), Daily(), {}
+        try: self.load()
+        except FileNotFoundError: pass
+        except (OSError, ValueError) as e:        # 読めないファイルには上書きしない。会話やアバターは、そのまま動かす
+            self.ok = False
+            print("posts unusable:", type(e).__name__, flush=True)
+        self.mail = self.waiting()
+
+    def waiting(self): return self.ok and any(not p["read"] for p in self.items)
+
+    def load(self):
+        fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077: raise PermissionError
+            d = json.loads(f.read(2_000_001).decode("utf-8"))
+        whole = lambda n: isinstance(n, int) and not isinstance(n, bool) and n > 0
+        good = isinstance(d, dict) and whole(d.get("next")) and isinstance(d.get("items"), list) and all(
+            isinstance(p, dict) and set(p) == {"id", "text", "at", "read"} and whole(p["id"]) and p["id"] < d["next"]
+            and isinstance(p["text"], str) and whole(p["at"]) and isinstance(p["read"], bool) for p in d["items"])
+        if not good: raise ValueError
+        self.items, self.next = d["items"], d["next"]
+
+    def save(self, items, next_):
+        """別の名前で書き終えてから置き換える。途中で止まっても、前の中身が残る。"""
+        tmp = self.path.with_name(f".{self.path.name}.{secrets.token_hex(4)}")
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"next": next_, "items": items}, f, ensure_ascii=False)
+                f.flush(); os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+        except BaseException:
+            try: os.unlink(tmp)
+            except OSError: pass
+            raise
+        try:                                      # 置き換えたことも、ディスクに書いておく
+            d = os.open(self.path.parent, os.O_RDONLY)
+            try: os.fsync(d)
+            finally: os.close(d)
+        except OSError: pass
+        self.items, self.next = items, next_
+        self.mail = self.waiting()
+
+    def add(self, who, text):
+        """提案を1つ受け取る。だめなときは (コード, 理由) を返す。"""
+        mark = hashlib.sha256(text.encode()).digest()
+        with self.lock:
+            if not self.ok: return 503, "提案ポストは、いま使えません。"
+            self.daily.get(who)                   # 日が変わっていたら、数え直す
+            if self.sent.get("day") != self.daily.day: self.sent = {"day": self.daily.day}
+            mine = self.sent.setdefault(who, set())
+            if mark in mine: return 409, "同じ提案は、もう届いています。"   # 自分が送ったものとだけ比べる（ほかの人の中身は教えない）
+            if self.minute.full(who): return 429, "続けて送りすぎです。1分ほど待ってから送ってください。"
+            if self.daily.get(who) >= POST_DAY: return 429, "今日はもうたくさん送りました。また明日送ってください。"
+            if self.daily.get("*") >= POST_ALL_DAY: return 429, "今日はポストの受け付けがいっぱいになりました。また明日送ってください。"
+            if len(self.items) >= POST_KEEP: return 507, "ポストがいっぱいです。中を整理するまで待ってください。"
+            self.minute.add(who)
+            try: self.save(self.items + [{"id": self.next, "text": text, "at": int(now()), "read": False}], self.next + 1)
+            except OSError as e:
+                print("posts not saved:", type(e).__name__, flush=True)
+                return 503, "提案を保存できませんでした。時間をおいて、もう一度送ってください。"
+            mine.add(mark); self.daily.add(who); self.daily.add("*")
+            return None
+
+    # 管理者の操作
+    def all(self):
+        with self.lock: return None if not self.ok else [dict(p) for p in reversed(self.items)]   # 新しい順
+
+    def change(self, pid, items):
+        """items(前の一覧) で作った新しい一覧に置き換える。その提案がなければ False、保存できなければ None。"""
+        with self.lock:
+            if not self.ok: return None
+            if not any(p["id"] == pid for p in self.items): return False
+            try: self.save(items(self.items), self.next)
+            except OSError as e: print("posts not saved:", type(e).__name__, flush=True); return None
+            return True
+
+    def read(self, pid): return self.change(pid, lambda old: [dict(p, read=True) if p["id"] == pid else p for p in old])
+    def drop(self, pid): return self.change(pid, lambda old: [p for p in old if p["id"] != pid])
+
+
 ROOM = None
 PEOPLE = None
+POSTS = None
 
 
 # ---- 入口 ----
@@ -505,7 +609,7 @@ class Server(ThreadingHTTPServer):
         print("request error:", sys.exc_info()[0].__name__, flush=True)
 
 
-ROUTES = {"/join", "/log", "/say", "/here", "/admin/delete", "/admin/block", "/admin/pause"}
+ROUTES = {"/join", "/log", "/say", "/here", "/post", "/admin/delete", "/admin/block", "/admin/pause", "/admin/posts", "/admin/read", "/admin/drop"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -685,13 +789,20 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(tab, str) or not re.fullmatch(r"[a-z0-9]{10}", tab) or not isinstance(spot, str) or (spot and not SPOT.fullmatch(spot)): return self.reply(400, {})
             others = PEOPLE.here(p["i"], tab, spot)
             if others is None: return self.reply(429, {"error": "送りすぎです。"})
-            self.reply(200, {"people": others})
+            self.reply(200, {"people": others, "mail": POSTS.mail})   # mail：読んでいない提案があるか（中身も数も返さない）
+        elif route == "/post": self.suggest(d, p["i"])
+        elif route == "/admin/posts":
+            posts = POSTS.all()
+            self.reply(503, {"error": "提案のファイルを読めません。"}) if posts is None else self.reply(200, {"posts": posts})
         elif route == "/admin/pause":
             if not isinstance(d.get("on"), bool): return self.reply(400, {})
             ROOM.pause(d["on"]); self.reply(200, {"paused": d["on"]})
         else:
             mid = d.get("id")
             if not isinstance(mid, int) or isinstance(mid, bool) or not 0 < mid < 10**9: return self.reply(400, {})
+            if route in ("/admin/read", "/admin/drop"):
+                done = POSTS.read(mid) if route == "/admin/read" else POSTS.drop(mid)
+                return self.reply(503 if done is None else 200 if done else 404, {"ok": bool(done)})
             done = ROOM.delete(mid) if route == "/admin/delete" else ROOM.block(mid)
             self.reply(200 if done else 404, {"ok": done})
 
@@ -730,6 +841,16 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(m, tuple): return self.reply(m[0], {"error": m[1]})
         self.reply(200, Room.public(m) if m else {"who": "note", "text": "質問は消されました。"})
 
+    def suggest(self, d, who):
+        text = d.get("text")
+        if not isinstance(text, str) or len(text) > 1000: return self.reply(400, {"error": f"提案は{POST_TEXT}字までです。"})
+        text = tidy_post(text)
+        if not INVISIBLE.sub("", text): return self.reply(400, {"error": "提案を書いてから送ってください。"})
+        if len(text) > POST_TEXT: return self.reply(400, {"error": f"提案は{POST_TEXT}字までです。"})
+        if who in ROOM.blocked: return self.reply(403, {"error": "あなたの発言は、いま止められています。"})
+        why = POSTS.add(who, text)
+        self.reply(why[0], {"error": why[1]}) if why else self.reply(200, {"ok": True})
+
     def trial_post(self, route):                  # 招待なしの試作（今までの動き）
         d = self.body()
         if d is None: return
@@ -756,8 +877,9 @@ SECRETS = None
 
 def reset():
     """会話と回数を、最初の状態にする（起動するときと、試験のとき）。"""
-    global ROOM, PEOPLE, JOIN
+    global ROOM, PEOPLE, POSTS, JOIN
     ROOM, PEOPLE = Room(), People()
+    POSTS = None if TRIAL else PostBox(POSTS_PATH)      # 招待なしの試作では、提案を受け取らない
     JOIN = {"bad_src": Window(*JOIN_BAD_SRC), "bad_all": Window(*JOIN_BAD_ALL),
             "new_src": Window(*JOIN_NEW_SRC), "new_all": Window(*JOIN_NEW_ALL)}
 

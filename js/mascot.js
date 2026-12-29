@@ -12,8 +12,9 @@ const IDLE_WAIT = 36, TALK_WAIT = 26, REST_WAIT = 70;
 const GLOW = { idle: 0x7dffd2, talking: 0x7dffd2, thinking: 0xffd166, resting: 0x5f7fb0 };
 
 // 色を塗った部品。光で立体に見せる部品と、光に関係なくはっきり見せる部品（目や口）がある
-// 明るい部屋で沈んで見えないよう、少し自ら光らせる
-const soft = (color, rough = 0.6) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, emissive: new THREE.Color(color).multiplyScalar(0.2) });
+// 部屋を照らす明かりは people.js の1組だけ。ここで明かりを足すと、ポストや作品、アバターまで白く飛ぶので、材質の側で明るくする
+const BRIGHT = 1.95;
+const soft = (color, rough = 0.6) => new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(BRIGHT), roughness: rough, metalness: 0, emissive: new THREE.Color(color).multiplyScalar(0.2) });
 const flat = color => new THREE.MeshBasicMaterial({ color });
 const part = (geometry, material, x = 0, y = 0, z = 0, parent) => {
   const m = new THREE.Mesh(geometry, material);
@@ -151,12 +152,7 @@ export class Mascot {
     this.group = new THREE.Group();
     this.group.position.set(x, 0, z);
     this.turn = yaw;
-    // 部屋の家具は光の影響を受けない材質なので、この光が当たるのはマスコットだけ
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(x + 1.2, 3.4, z + 2.5);
-    sun.target = this.group;
-    this.group.add(new THREE.HemisphereLight(0xfffaf0, 0x8a8070, 2.1));
-    world.add(sun, this.group);
+    world.add(this.group);
     this.group.add(shadow(STAND_R * 2.7, 0.012), stand());
     const f = this.figure = robot();
     f.root.position.y = STAND;

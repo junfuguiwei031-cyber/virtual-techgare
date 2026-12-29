@@ -13,6 +13,7 @@ import { Hologram, readActivities } from './hologram.js';
 import { People, KINDS, COLORS } from './people.js';
 import { Online, Bots, PLAZA } from './online.js';
 import { loadPass } from './pass.js';
+import { Post } from './post.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
 
 const $ = id => document.getElementById(id);
@@ -131,6 +132,7 @@ async function start(kept = {}) {
     if (mail) busy = mail.step(dt, calm.matches) || busy;
     if (arcade?.details) busy = arcade.details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
+    post?.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
     const shine = board ? board.step(dt, {
       eye: tour.active ? tour.eye : walker, active: inside() && !SCREEN && !editor.active,
       view: !tour.active || leaving ? null : tour.current === 'board' && (!tour.move || tour.move.cut || tour.move.short) ? 'on' : 'off'
@@ -195,6 +197,8 @@ async function start(kept = {}) {
     ready, pause, locked: () => controls.locked, redraw: () => wake()
   });
   works.open('works.json').then(() => wake()).catch(error => console.warn('works', error));
+  // 提案ポスト。旗と鳥が付いたポストのときだけ、提案を書けるようにする（?trial のときだけ）
+  const post = mail ? new Post({ sign: furniture.get('sign_ideas_01'), ready, pause, sent: () => online?.soon?.(0) }) : null;
   // 活動の掲示板（真ん中の机のノートPCと、浮かぶ板）。「視点を選ぶ」では、部屋全体の次に並べる
   const desk = furniture.get('white_table_01');
   if (desk) {
@@ -466,12 +470,23 @@ async function start(kept = {}) {
 
   if (kept.at) walker.place(kept.at);
   if (botCount) online = new Bots({ count: botCount, people, onChange, walkerFor: () => { const w = new Walker(walker.grid, walker.room), yaw = Math.random() * 6; w.place(arcade?.inPlaza ? { x: PLAZA.x + Math.random() * 16 - 8, z: PLAZA.z + Math.random() * 16 - 8, yaw } : { x: Math.random() * 5 - 2.5, z: Math.random() * 8 - 4.6, yaw }); return w; } });
+  const setMail = on => { mail?.set(on); wake(); };   // 提案ポストに届いているか（true / false）。旗と鳥が切り替わる（?trial のときだけ）
+  // サーバーから、届いているかどうかが来た。変わったときだけ伝える。何も付いていないときは、提案を受け取れないサーバー
+  let mailNow;
+  const onMail = on => {
+    if (on === mailNow) return;
+    mailNow = on;
+    post?.set(on);
+    talk?.setMail(on);
+    setMail(on === true);
+  };
   // 招待リンクで入った人は、アバターの位置をやりとりする。札をもらったときに始め、使えなくなったらやめる
   const connect = () => {
     const pass = loadPass();
     if (botCount || pass?.token === online?.pass.token) return;
     online?.close();
-    online = pass && new Online({ pass, bounds: room.bounds, people, onChange, place: arcade?.inPlaza ? 'plaza' : 'room' });
+    if (online) onMail();
+    online = pass && new Online({ pass, bounds: room.bounds, people, onChange, onMail, place: arcade?.inPlaza ? 'plaza' : 'room' });
     if (online && inside()) { online.joined = true; online.tell(me); }
     showPeople(); showGate();
   };
@@ -526,7 +541,6 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: arcade?.inPlaza ? arcade.returnSpot() : { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  const setMail = on => { mail?.set(on); wake(); };   // 提案ポストに届いているか（true / false）。旗と鳥が切り替わる（?trial のときだけ）
   window.techgare = { setMail, people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk, arcade };
 
   connectLayout({

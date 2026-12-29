@@ -745,7 +745,7 @@ class Here(Base):
 
     def test_others_only(self):
         a, b = self.join(), self.join()
-        self.assertEqual(self.here(a)[1], {"people": {}})
+        self.assertEqual(self.here(a)[1], {"people": {}, "mail": False})
         s, d, _ = self.here(b, "00,0,0,0,1n")
         self.assertEqual((s, list(d["people"].values())), (200, [self.SPOT]))
         pid = next(iter(d["people"]))
@@ -783,6 +783,149 @@ class Here(Base):
         while self.here(a)[0] == 200: n += 1; self.assertLess(n, 1000)
         self.assertEqual(n + 5, server.HERES)
         self.assertEqual(self.here(b)[0], 200)                       # ほかの人は巻き込まれない
+
+
+class Post(Base):
+    HERE = {"tab": "aaaaaaaaaa", "s": ""}
+    SECRET = "ひみつの提案です"
+
+    def setUp(self):
+        for p in PATH.parent.glob("*posts.json*"): p.unlink()
+        super().setUp()
+        self.file = PATH.parent / "posts.json"
+
+    def post(self, token, text=SECRET): return self.call("POST", "/post", {"text": text}, token)
+    def mail(self, token): return self.call("POST", "/here", self.HERE, token)[1]["mail"]
+    def posts(self, admin):
+        s, d, _ = self.call("POST", "/admin/posts", {}, admin)
+        self.assertEqual(s, 200, d)
+        return d["posts"]
+
+    def test_send_read_drop(self):
+        a, b, boss = self.join(), self.join(), self.join(self.sec["admin"])
+        self.assertIs(self.mail(b), False)
+        self.assertEqual(self.post(a)[:2], (200, {"ok": True}))
+        CLOCK[0] += 60; self.post(a, "二つめ\r\n\r\n\r\n\r\n  改行  つき")
+        self.assertIs(self.mail(b), True)                            # ほかの人にも、届いていることは分かる
+        got = self.posts(boss)
+        self.assertEqual([(p["text"], p["read"]) for p in got], [("二つめ\n\n改行 つき", False), (self.SECRET, False)])   # 新しい順
+        self.assertEqual(self.call("POST", "/admin/read", {"id": got[0]["id"]}, boss)[:2], (200, {"ok": True}))
+        self.assertIs(self.mail(b), True)                            # まだ1件、読んでいない
+        self.call("POST", "/admin/read", {"id": got[1]["id"]}, boss)
+        self.assertIs(self.mail(b), False)
+        CLOCK[0] += 60; self.post(b, "三つめ"); self.assertIs(self.mail(a), True)
+        new = self.posts(boss)[0]["id"]
+        self.assertGreater(new, got[0]["id"])
+        self.assertEqual(self.call("POST", "/admin/drop", {"id": new}, boss)[0], 200)
+        self.assertIs(self.mail(a), False)                           # 読んでいない提案を消しても、旗は下がる
+        self.assertEqual(len(self.posts(boss)), 2)
+        self.assertEqual(self.call("POST", "/admin/drop", {"id": new}, boss)[0], 404)
+        self.assertEqual(self.call("POST", "/admin/read", {"id": 999}, boss)[0], 404)
+        for bad in (0, -1, True, "1", None, 10**9): self.assertEqual(self.call("POST", "/admin/read", {"id": bad}, boss)[0], 400, bad)
+
+    def test_only_admin_reads(self):
+        a, b, boss = self.join(), self.join(), self.join(self.sec["admin"])
+        self.post(a); pid = self.posts(boss)[0]["id"]
+        for route in ("/admin/posts", "/admin/read", "/admin/drop"):
+            self.assertEqual(self.call("POST", route, {"id": pid})[:2], (401, {"error": "招待リンクを開き直してください。"}))
+            self.assertEqual(self.call("POST", route, {"id": pid}, b)[:2], (403, {}))
+            self.assertEqual(self.call("GET", route, token=boss)[0], 405)
+            self.assertEqual(self.call("POST", route, {"id": pid}, boss, {"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.post(None)[0], 401)
+        self.assertEqual(len(self.posts(boss)), 1)
+        self.assertEqual(self.call("POST", "/here", self.HERE, b)[1], {"people": {}, "mail": True})   # 中身も数も入らない
+        self.assertNotIn(self.SECRET, json.dumps(self.log(b), ensure_ascii=False))
+        self.assertNotIn("mail", self.log(b))
+        self.assertEqual(self.post(b)[0], 200)                       # ほかの人と同じ文でも、同じだとは教えない
+
+    def test_not_to_ai(self):
+        a = self.join()
+        self.post(a); self.say(a, "ポストに何が届いた？")
+        self.assertNotIn(self.SECRET, json.dumps(MOCK["last"], ensure_ascii=False))
+        self.assertNotIn(self.SECRET, server.system())
+
+    def test_same_text(self):
+        a = self.join()
+        self.assertEqual(self.post(a)[0], 200)
+        self.assertEqual(self.post(a, "  " + self.SECRET + "\n")[:2], (409, {"error": "同じ提案は、もう届いています。"}))
+        self.assertEqual(len(server.POSTS.items), 1)
+        CLOCK[0] += 86400; self.assertEqual(self.post(a)[0], 200)     # 次の日は送れる
+
+    def test_shape(self):
+        a, boss = self.join(), self.join(self.sec["admin"])
+        for text in ("", "  \n ", "\u200b", None, 5, ["a"], "あ" * 201, "a" * 1001): self.assertEqual(self.post(a, text)[0], 400, text)
+        self.assertEqual(self.post(a, "あ" * 200)[0], 200)
+        self.assertEqual(self.post(a, "<img src=x onerror=alert(1)>\u202e\u0007\ud83d")[0], 200)
+        self.assertEqual([p["text"] for p in self.posts(boss)], ["<img src=x onerror=alert(1)>", "あ" * 200])
+
+    def test_limits(self):
+        a, b = self.join(), self.join()
+        for i in range(server.POST_MINUTE): self.assertEqual(self.post(a, f"い{i}")[0], 200)
+        s, d, _ = self.post(a, "多すぎ"); self.assertEqual(s, 429); self.assertIn("1分", d["error"])
+        for i in range(server.POST_DAY - server.POST_MINUTE): CLOCK[0] += 60; self.assertEqual(self.post(a, f"ろ{i}")[0], 200)
+        CLOCK[0] += 60
+        s, d, _ = self.post(a, "多すぎ"); self.assertEqual(s, 429); self.assertIn("明日", d["error"])
+        self.assertEqual(self.post(b)[0], 200)                       # ほかの人は巻き込まれない
+        for _ in range(server.POST_ALL_DAY): server.POSTS.daily.add("*")
+        CLOCK[0] += 60; self.assertEqual(self.post(b, "全体")[0], 429)
+
+    def test_full(self):
+        a, boss = self.join(), self.join(self.sec["admin"])
+        server.POSTS.save([{"id": i + 1, "text": "x", "at": 1, "read": True} for i in range(server.POST_KEEP)], server.POST_KEEP + 1)
+        s, d, _ = self.post(a); self.assertEqual(s, 507); self.assertIn("いっぱい", d["error"])
+        self.call("POST", "/admin/drop", {"id": 1}, boss)
+        self.assertEqual(self.post(a)[0], 200)
+
+    def test_blocked(self):
+        a, boss = self.join(), self.join(self.sec["admin"])
+        self.say(a); self.call("POST", "/admin/block", {"id": self.log(boss)["items"][0]["id"]}, boss)
+        self.assertEqual(self.post(a)[0], 403)
+
+    def test_file(self):
+        a = self.join()
+        self.post(a)
+        self.assertEqual(os.stat(self.file).st_mode & 0o777, 0o600)
+        self.assertEqual(sorted(json.loads(self.file.read_text(encoding="utf-8"))["items"][0]), ["at", "id", "read", "text"])   # だれの札かは書かない
+        self.assertEqual([p.name for p in PATH.parent.glob(".posts*")], [])
+        server.reset()                                               # 動かし直しても残る
+        self.assertIs(self.mail(a), True)
+        self.assertEqual(len(self.posts(self.join(self.sec["admin"]))), 1)
+
+    def test_write_fails(self):
+        """保存の途中で止まっても、前の中身は壊れず、受け取ったことにしない。"""
+        a = self.join()
+        self.post(a); before = self.file.read_bytes()
+        real = os.replace
+        def broken(*x): raise OSError("full")
+        os.replace = broken
+        try: s, d, _ = self.post(a, "二つめ")
+        finally: os.replace = real
+        self.assertEqual(s, 503); self.assertIn("保存できませんでした", d["error"])
+        self.assertEqual((self.file.read_bytes(), len(server.POSTS.items)), (before, 1))
+        self.assertEqual([p.name for p in PATH.parent.glob(".posts*")], [])
+        CLOCK[0] += 60; self.assertEqual(self.post(a, "二つめ")[0], 200)   # 同じ文を、もう一度送れる
+
+    def test_broken_file(self):
+        """読めないファイルは上書きしない。会話とアバターは動く。"""
+        good = json.dumps({"next": 2, "items": [{"id": 1, "text": "a", "at": 1, "read": False}]})
+        for raw, mode in ((good[:-5], 0o600), ("[]", 0o600), (good.replace("false", "0"), 0o600), (good.replace('"id": 1', '"id": 5'), 0o600), (good, 0o644)):
+            write_json(self.file, raw, mode)
+            server.reset()
+            a, boss = self.join(), self.join(self.sec["admin"])
+            self.assertEqual(self.post(a)[0], 503)
+            self.assertEqual(self.call("POST", "/admin/posts", {}, boss)[0], 503)
+            self.assertIs(self.mail(a), False)
+            self.assertEqual(self.say(a)[0], 200)
+            self.assertEqual(self.file.read_text(), raw)
+        write_json(self.file, good); server.reset(); self.assertIs(self.mail(self.join()), True)
+
+    def test_many_at_once(self):
+        tokens = [self.join() for _ in range(12)]
+        jobs = [threading.Thread(target=self.post, args=(t, f"同時{i}")) for i, t in enumerate(tokens)]
+        for j in jobs: j.start()
+        for j in jobs: j.join()
+        items = json.loads(self.file.read_text(encoding="utf-8"))["items"]
+        self.assertEqual((len(items), len({p["id"] for p in items})), (12, 12))
 
 
 
