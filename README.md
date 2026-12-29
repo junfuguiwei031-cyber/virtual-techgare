@@ -9,7 +9,7 @@ GitHub の `main` に反映した内容が、いつも同じ URL に出る。
 - `room.json`：部屋の設定（モデル、開始位置、速さ、目の高さ）。`views` は「視点を選ぶ」の固定の場所、`viewObjects` は場所として扱う家具。目印は、表示中のものが自動で加わる
 - `furniture.json`：分けて保存した家具の一覧と、元の置き場所（x・z はメートル、yaw は向き）。`shown` を true にすると表示、false にするとしまう
 - `models/mdl_room_techgare_bare_v01.glb`：家具がすべてない部屋（床、壁、天井、ドアだけ）
-- `models/mdl_furniture_techgare_v04.glb`：家具33種類。床に落ちる影も一緒に動く。名前は `furniture.json` の `objects` と同じ。原点は床の中心（天井コードは天井）
+- `models/mdl_furniture_techgare_v05.glb`：家具33種類。床に落ちる影も一緒に動く。名前は `furniture.json` の `objects` と同じ。原点は床の中心（天井コードは天井）
 - `js/grid.js`：通れる場所の地図（5cmのマス目）。モデルの形から自動で作る
 - `js/walker.js`：歩く計算と、壁沿いに滑る動き
 - `js/controls.js`：キーボード、マウス、指の操作
@@ -83,7 +83,7 @@ python -m http.server 8000
 ## 使っているもの
 
 - Three.js 0.160.0（MIT License。`lib/` に同梱）
-- mdl_room_techgare_bare_v01.glb、mdl_furniture_techgare_v04.glb（自作の mdl_room_techgare_v05.glb を分けたもの。元モデルの公開の了承：2026-12-23）
+- mdl_room_techgare_bare_v01.glb、mdl_furniture_techgare_v05.glb（自作の mdl_room_techgare_v05.glb を分けたもの。元モデルの公開の了承：2026-12-23）
 
 ## 公開の場所に置かないもの
 

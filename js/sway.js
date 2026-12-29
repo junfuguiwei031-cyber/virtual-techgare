@@ -18,7 +18,16 @@ function lean(t) {
 const HEAD = `
 attribute vec3 _pivot;
 attribute vec4 _sway;
+attribute vec4 _reachA;
+attribute vec4 _reachB;
+attribute vec4 _reachC;
+attribute vec4 _reachD;
 uniform vec3 uSway[4];
+// 向き d の底の端までの長さ。22.5度ごとの値のうち、d をはさむ2つだけに重みが付く（far は反対側の4方向）
+float reach(vec2 d, vec4 x, vec4 z, vec4 near, vec4 far) {
+  vec4 along = d.x * x + d.y * z, across = abs(d.y * x - d.x * z) * 2.41421356;
+  return dot(max(along - across, 0.0), near) + dot(max(-along - across, 0.0), far);
+}
 `;
 const BODY = `
 #include <begin_vertex>
@@ -32,9 +41,41 @@ const BODY = `
     vec3 arm = transformed - _pivot;
     transformed = _pivot + arm * c + cross(axis, arm) * s + axis * dot(axis, arm) * (1.0 - c);
     transformed.xz += push.xz * _sway.y * 0.13;
+    // 倒れる側の底の端が、置いた面から下に入らないように持ち上げる
+    vec2 d = push.xz / force;
+    float edge = reach(d, vec4(1.0, 0.92387953, 0.70710678, 0.38268343), vec4(0.0, 0.38268343, 0.70710678, 0.92387953), _reachA, _reachC)
+      + reach(d, vec4(0.0, -0.38268343, -0.70710678, -0.92387953), vec4(1.0, 0.92387953, 0.70710678, 0.38268343), _reachB, _reachD);
+    transformed.y += max(edge, 0.0) * s;
   }
 }
 `;
+
+// 支点から底の端までの長さ（m）を、22.5度ごとの16方向で調べ、4方向ずつ _reachA〜_reachD として頂点に書き足す。
+// 置いてある物だけ。壁の物・ぶら下がった物・傾かない物は 0 のままで、動きは変わらない
+function addReach(geometry) {
+  const SIDES = 16, { position, _pivot: pivot, _sway: sway } = geometry.attributes, groups = new Map(), n = position.count;
+  const keys = Array.from({ length: n }, (_, i) => {
+    const key = [pivot.getX(i), pivot.getY(i), pivot.getZ(i), sway.getX(i), sway.getY(i), sway.getZ(i), sway.getW(i)].map(v => v.toFixed(4)).join();
+    if (!groups.has(key)) groups.set(key, { list: [], low: Infinity });
+    const g = groups.get(key);
+    g.list.push(i);
+    g.low = Math.min(g.low, position.getY(i) - pivot.getY(i));
+    return key;
+  });
+  for (const g of groups.values()) {
+    const i = g.list[0], tilt = sway.getX(i);
+    g.reach = new Array(SIDES).fill(0);
+    if (tilt <= 0 || sway.getW(i) > 0.5 || g.low < -0.004) continue;
+    const rise = 1 / Math.tan(LIMIT * tilt);   // 底より高い所は、いちばん傾いたときに下がる分だけを数える
+    for (let k = 0; k < SIDES; k++) {
+      const x = Math.cos(k * 2 * Math.PI / SIDES), z = Math.sin(k * 2 * Math.PI / SIDES);
+      g.reach[k] = Math.max(...g.list.map(v => (position.getX(v) - pivot.getX(v)) * x + (position.getZ(v) - pivot.getZ(v)) * z - (position.getY(v) - pivot.getY(v) - Math.max(g.low, 0)) * rise));
+    }
+  }
+  ['_reachA', '_reachB', '_reachC', '_reachD'].forEach((name, i) => {
+    geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(keys.flatMap(key => groups.get(key).reach.slice(i * 4, i * 4 + 4))), 4));
+  });
+}
 
 export class Sway {
   constructor() {
@@ -47,6 +88,7 @@ export class Sway {
   attach(object) {
     object.traverse(o => {
       if (!o.isMesh || !o.geometry.attributes._sway) return;
+      if (!o.geometry.attributes._reachA) addReach(o.geometry);   // 同じ形を使い回す物は1回だけ
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
         if (this.done.has(m)) continue;
         this.done.add(m);
