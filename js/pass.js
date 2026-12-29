@@ -19,6 +19,8 @@ export const loadPass = () => {
   } catch {}
   return null;
 };
+// 札を付けて、会話サーバーに頼む（操作盤と掲示板で使う）
+export const send = (pass, path, body, signal) => fetch(pass.base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pass.token}` }, body: JSON.stringify(body), signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
 // 札が変わったら techgare-pass で知らせる（アバターのやりとりを始める、やめる）
 const tell = () => dispatchEvent(new Event('techgare-pass'));
 export const savePass = p => { localStorage.setItem(PASS, JSON.stringify(p)); tell(); };

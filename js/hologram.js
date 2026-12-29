@@ -315,6 +315,25 @@ export class Hologram {
     this.place();
   }
 
+  // 載せる内容を入れ替える（操作盤で書いた記事が届いたとき）。作ってあったウィンドウは片づけ、次に開くときに作り直す
+  change(items) {
+    if (JSON.stringify(items) === JSON.stringify(this.items)) return;
+    this.items = items;
+    this.last = Math.max(0, items.length - 3);
+    this.shift = this.to = 0;
+    for (const set of Object.values(this.sets)) {
+      set.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
+      this.group.remove(set);
+    }
+    this.sets = {};
+    if (this.set) { this.set = this.cards(this.camera.aspect > 1); this.fill(this.set); this.count(this.set); }   // 開いているときは、すぐに作り直す
+    this.news.material.map.dispose();
+    this.news.material.map = picture(880, 300, 1100, paintNews(items[0]));
+    this.place();
+    if (this.open) this.tell();
+    this.redraw();
+  }
+
   add(parent, geometry, material, order = 0, at = [0, 0, 0]) {
     const m = new THREE.Mesh(geometry, material);
     m.renderOrder = order; m.position.set(...at);

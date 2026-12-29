@@ -74,7 +74,7 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden}
 #talk-list-btn{position:relative;min-width:64px;padding:0 14px;border-radius:22px;background:var(--paper);font-weight:700;font-size:14px}
 #talk-list-btn[aria-expanded=true]{background:var(--ink);color:var(--paper)}
 .talk-badge{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--go);color:#fff;font-size:12px;line-height:22px;text-align:center}
-#talk-status{margin:0;padding:6px 12px;border-radius:16px;background:var(--paper);color:var(--soft);font-size:14px;font-weight:700}
+#talk-status{margin:0;padding:6px 12px;border-radius:16px;background:var(--paper);color:var(--soft);font-size:14px;font-weight:700;max-width:min(320px,calc(100vw - 184px));line-height:1.45}
 #talk-list{right:max(16px,env(safe-area-inset-right));top:72px;bottom:calc(max(28px,env(safe-area-inset-bottom)) + 150px);width:min(360px,calc(100vw - 32px));display:flex;flex-direction:column;border-radius:8px;background:var(--paper);box-shadow:0 4px 18px rgba(35,32,27,.22);-webkit-user-select:text;user-select:text}
 .touring #talk-list{bottom:calc(max(28px,env(safe-area-inset-bottom)) + 220px)}
 #talk-list header,#talk-form header{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -86,9 +86,6 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden}
 .talk-items:empty::before{content:"まだ会話はありません";color:var(--soft);font-size:14px}
 .talk-items li{margin:0 0 10px;padding:6px 10px;border-radius:6px;background:#ece6d9;font-size:15px;line-height:1.55;overflow-wrap:anywhere}
 .talk-items li.ai{background:#e2efe9}.talk-items li.note{background:none;color:var(--soft)}
-.talk-items[hidden]{display:none}
-.talk-posts:empty::before{content:attr(data-none)}
-.talk-posts li{white-space:pre-line}.talk-posts li.new{background:#fbeccb}
 .talk-items small{display:block;color:var(--soft);font-size:12px}
 .talk-x{width:44px;flex:none;background:none;font-size:22px;line-height:1}
 #talk-form{left:0;right:0;top:72px;margin:auto;width:min(460px,calc(100vw - 24px));padding:8px 12px 10px;border-radius:8px;background:var(--paper);box-shadow:0 4px 18px rgba(35,32,27,.25);-webkit-user-select:text;user-select:text}
@@ -100,13 +97,6 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden}
 .talk-wait{margin:6px 0 0;font-size:14px;color:var(--soft);min-height:1.4em}.talk-wait:empty{display:none}
 .talk-fine{margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--soft)}
 #talk-list .talk-fine{margin:0;padding:0 14px 6px}
-.talk-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 14px 8px}
-.talk-tools:empty{display:none}
-.talk-act{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.talk-tools button,.talk-act button{min-height:44px;padding:0 12px;border-radius:6px;background:#fff;border:1px solid #cfc7b6;font-size:14px;font-weight:700}
-.talk-tools button.arm,.talk-act button.arm{background:#a3261c;border-color:#a3261c;color:#fff}
-.talk-admin-note{margin:0;font-size:13px;color:#1d6b4c;font-weight:700}
-.talk-admin-note:empty{display:none}
 #talk-toast{position:fixed;left:0;right:0;top:calc(max(16px,env(safe-area-inset-top)) + 64px);margin:auto;width:fit-content;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:8px;background:var(--ink);color:var(--paper);font-size:15px;font-weight:700;box-shadow:0 4px 18px rgba(35,32,27,.3);z-index:20}
 @media (max-width:640px){#talk-form,#talk-list{top:calc(max(16px,env(safe-area-inset-top)) + 116px)}#talk-form .talk-name{margin:2px 0 6px}}
 @media (max-height:560px){.talk-typing #stick,.talk-typing #talk-dock{visibility:hidden!important}}
@@ -123,7 +113,6 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden}
   #talk-list header{padding:2px 4px 0 12px}
   #talk-list .talk-note{padding:0 12px 2px;font-size:12px}
   #talk-list .talk-fine{padding:0 12px 4px;font-size:11px;line-height:1.35}
-  #talk-list .talk-tools{padding:0 12px 6px}
   #talk-list .talk-items{min-height:0;padding:8px 12px}
   body:has(#talk-list:not([hidden])) #talk-dock,body:has(#talk-list:not([hidden])) #tools,body:has(#talk-list:not([hidden])) #acts,body:has(#talk-list:not([hidden])) #works-bar,body:has(#talk-list:not([hidden])) #views{visibility:hidden!important}
   #talk-form{top:max(6px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));width:min(560px,calc(100vw - max(12px,env(safe-area-inset-left)) - max(12px,env(safe-area-inset-right))));max-height:calc(var(--talk-vh,100dvh) - max(6px,env(safe-area-inset-top)) - 6px);overflow-y:auto;overscroll-behavior:contain;padding:6px 10px 8px;display:grid;grid-template-columns:auto minmax(0,1fr) 44px;gap:4px 8px;align-items:center;z-index:15}
@@ -148,8 +137,9 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden}
 `;
 
 export class Talk {
-  constructor({ mascot, camera, wake, controls, canvas, eye, touring }) {
-    Object.assign(this, { mascot, camera, wake, controls, canvas, eye, touring });
+  // onBoard：掲示板の中身の印を受け取る（変わったら、main.js が読み直す）
+  constructor({ mascot, camera, wake, controls, canvas, eye, touring, onBoard = () => {} }) {
+    Object.assign(this, { mascot, camera, wake, controls, canvas, eye, touring, onBoard });
     this.near = false; this.seen = false; this.away = false; this.gen = 0;   // away：マスコットのいない、ゲートの先の広場にいる
     this.id = browserId();
     current = this;
@@ -160,7 +150,7 @@ export class Talk {
   // 札があれば招待の会話に、なければ（localhost のときだけ）試作に、どちらもなければ何もしない
   connect() {
     const pass = loadPass();
-    this.conn = pass ? { base: pass.base, token: pass.token, admin: pass.role === 'admin' }
+    this.conn = pass ? { base: pass.base, token: pass.token }
       : LOCAL ? { base: `http://${location.hostname}:${PORT}`, trial: true } : null;
     this.gen++;
     clearTimeout(this.timer);
@@ -172,9 +162,8 @@ export class Talk {
     this.first = true;            // 最初の受け取り（古い会話は一覧だけに出す）
     this.unread = 0;
     this.bubble = null;           // いま吹き出しに出しているもの { qid, aid, name, q, a, until }
-    this.retry = POLL; this.online = null; this.busy = false; this.paused = false; this.asking = false;
+    this.retry = POLL; this.online = null; this.busy = false; this.asking = false;
     this.dead = false;
-    this.adminBar();
     this.poll();
   }
 
@@ -187,7 +176,7 @@ export class Talk {
       if (!r.ok || typeof d.token !== 'string') { this.toast(d.error || '招待リンクが使えませんでした。'); return; }
       try { savePass({ base: p.base, token: d.token, role: d.role === 'admin' ? 'admin' : 'member', exp: d.exp }); }
       catch { this.toast('このブラウザでは、招待を覚えておけません（保存が止められています）。'); return; }
-      this.toast(d.role === 'admin' ? '管理する人として入りました。' : '招待を受け取りました。マスコットと話せます。');
+      this.toast(d.role === 'admin' ? '管理する人として入りました。「操作盤」を使えます。' : '招待を受け取りました。マスコットと話せます。');
       this.connect();
     } catch { this.toast('マスコットのサーバーにつながりません。時間をおいて、招待リンクを開き直してください。'); }
   }
@@ -219,7 +208,6 @@ export class Talk {
     this.status.textContent = why || '';
     this.status.hidden = !why;
     this.listBtn.hidden = true;
-    this.adminBar();
     this.mark(); this.place();
     if (this.mascot.state !== 'idle') { this.mascot.state = 'idle'; this.wake(); }
   }
@@ -276,11 +264,8 @@ export class Talk {
     this.logList = el('ol', { className: 'talk-items' });
     this.closeList = el('button', { type: 'button', className: 'talk-x', textContent: '×' });
     this.closeList.setAttribute('aria-label', '会話の一覧を閉じる');
-    this.tools = el('div', { className: 'talk-tools' });       // 管理する人だけ：会話を止める／再開する
-    this.listHead = el('h2', { textContent: 'マスコットとの会話' });
-    this.listNote = el('p', { className: 'talk-note', textContent: '会話は、部屋にいる全員に見えます' });
-    this.listFine = el('p', { className: 'talk-fine', textContent: FINE });
-    this.list = el('section', { id: 'talk-list', hidden: true }, el('header', {}, this.listHead, this.closeList), this.listNote, this.listFine, this.tools, this.logList);
+    this.list = el('section', { id: 'talk-list', hidden: true }, el('header', {}, el('h2', { textContent: 'マスコットとの会話' }), this.closeList),
+      el('p', { className: 'talk-note', textContent: '会話は、部屋にいる全員に見えます' }), el('p', { className: 'talk-fine', textContent: FINE }), this.logList);
     this.list.setAttribute('aria-label', 'マスコットとの会話の一覧');
 
     // 名前と質問の入力欄（画面のキーボードに隠れにくいよう、上のほうに出す）
@@ -350,104 +335,6 @@ export class Talk {
   }
 
   close() { if (!this.form) return; this.relock = false; this.show(false); this.toggleList(false); }
-
-  // 管理する人の道具。押し間違えないよう、2回目に押したときだけ実行する
-  confirm(button, ask, run) {
-    if (button.classList.contains('arm')) {
-      clearTimeout(button.disarm);
-      button.classList.remove('arm'); button.textContent = button.dataset.label;
-      run();
-      return;
-    }
-    button.dataset.label = button.textContent;
-    button.classList.add('arm');
-    button.textContent = ask;
-    button.disarm = setTimeout(() => { button.classList.remove('arm'); button.textContent = button.dataset.label; }, 5000);
-  }
-
-  async admin(path, body, done) {
-    try {
-      const r = await this.api(path, body);
-      this.adminNote.textContent = r.ok ? done : r.status === 404 ? 'その発言は、もうありません。' : 'うまくいきませんでした。';
-    } catch (error) { this.adminNote.textContent = error.message.includes('招待') ? error.message : 'サーバーにつながりませんでした。'; }
-    this.poll();
-  }
-
-  adminBar() {
-    const on = !!this.conn?.admin && !this.dead;
-    if (!on) { this.tools.replaceChildren(); if (this.posts && !this.posts.hidden) this.showPosts(false); return; }
-    if (!this.pauseBtn) {
-      this.pauseBtn = el('button', { type: 'button' });
-      this.pauseBtn.onclick = () => this.confirm(this.pauseBtn, this.paused ? 'もう一度押すと再開します' : 'もう一度押すと止めます',
-        () => this.admin('/admin/pause', { on: !this.paused }, this.paused ? '会話を再開しました。' : '会話を止めました。'));
-      this.adminNote = el('p', { className: 'talk-admin-note', role: 'status' });
-    }
-    if (!this.pauseBtn.classList.contains('arm')) this.pauseBtn.textContent = this.paused ? '会話を再開する' : '会話を止める';
-    if (!this.postsBtn) {
-      this.postsBtn = el('button', { type: 'button' });
-      this.postsBtn.onclick = () => this.showPosts(this.posts.hidden);
-      this.posts = el('ol', { className: 'talk-items talk-posts', hidden: true });
-      this.posts.setAttribute('aria-label', '届いた提案');
-      this.logList.after(this.posts);
-    }
-    this.postsBtn.hidden = typeof this.mail !== 'boolean';   // 提案を受け取れないサーバーでは出さない
-    this.postsBtn.textContent = !this.posts.hidden ? '会話に戻る' : this.mail ? '届いた提案（新着あり）' : '届いた提案';
-    if (!this.tools.firstChild) this.tools.append(this.pauseBtn, this.postsBtn, this.adminNote);
-  }
-
-  // 提案ポストに、読んでいない提案があるか（online.js の返事から。true / false、使えないときは undefined）
-  setMail(on) {
-    this.mail = on;
-    if (!this.form) return;
-    this.adminBar();
-    if (this.posts && !this.posts.hidden && this.conn?.admin) { if (typeof on === 'boolean') this.loadPosts(); else this.showPosts(false); }
-  }
-
-  // 管理する人だけ：会話の一覧の所に、届いた提案を出す
-  showPosts(on) {
-    if (!this.posts) return;
-    this.posts.hidden = !on;
-    this.logList.hidden = this.listFine.hidden = on;
-    this.listHead.textContent = on ? '届いた提案' : 'マスコットとの会話';
-    this.listNote.textContent = on ? '提案は、管理する人だけに見えます' : '会話は、部屋にいる全員に見えます';
-    this.adminNote.textContent = '';
-    if (on) this.loadPosts(); else this.posts.replaceChildren();
-    this.adminBar();
-  }
-
-  async loadPosts() {
-    const gen = this.gen;
-    try {
-      const r = await this.api('/admin/posts', {}), d = await r.json();
-      if (gen !== this.gen || this.posts.hidden) return;
-      if (!r.ok) throw new Error();
-      this.posts.dataset.none = '提案はまだありません';
-      this.posts.replaceChildren(...d.posts.map(p => this.postRow(p)));
-    } catch { if (gen === this.gen) this.adminNote.textContent = '提案を読めませんでした。時間をおいて、もう一度開いてください。'; }
-  }
-
-  // 提案の文は、必ずただの文字として入れる
-  postRow(p) {
-    const when = new Date(p.at * 1000).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    const act = el('div', { className: 'talk-act' }), del = el('button', { type: 'button', textContent: '消す' });
-    if (!p.read) {
-      const read = el('button', { type: 'button', textContent: '読んだ' });
-      read.onclick = () => this.postAct('/admin/read', p.id, '読んだ印を付けました。');
-      act.append(read);
-    }
-    del.setAttribute('aria-label', 'この提案を消す');
-    del.onclick = () => this.confirm(del, 'もう一度押すと消します', () => this.postAct('/admin/drop', p.id, '提案を消しました。'));
-    act.append(del);
-    return el('li', { className: p.read ? '' : 'new' }, el('small', { textContent: `${when}${p.read ? '　読みました' : '　まだ読んでいません'}` }), el('span', { textContent: p.text }), act);
-  }
-
-  async postAct(path, id, done) {
-    try {
-      const r = await this.api(path, { id });
-      this.adminNote.textContent = r.ok ? done : r.status === 404 ? 'その提案は、もうありません。' : 'うまくいきませんでした。';
-    } catch (error) { this.adminNote.textContent = error.message.includes('招待') ? error.message : 'サーバーにつながりませんでした。'; return; }
-    await this.loadPosts();
-  }
 
   toggleList(on = this.list.hidden) {
     if (on === !this.list.hidden) return;
@@ -525,7 +412,7 @@ export class Talk {
     if (!document.hidden && this.conn) this.timer = setTimeout(() => this.poll(), next);
   }
 
-  receive({ items, last, first, busy, ai, open, opens, gone = [], paused = false }) {
+  receive({ items, last, first, busy, ai, open, opens, gone = [], paused = false, notice = '', board }) {
     if (last < this.after) { this.after = 0; this.items = []; this.logList.replaceChildren(); this.first = true; }   // サーバーが動かし直された
     // 古くなった発言、夜に消えた発言、管理する人が消した発言は、一覧からも吹き出しからも消す
     const drop = new Set(gone);
@@ -555,29 +442,17 @@ export class Talk {
     if (items.length && !this.list.hidden) this.logList.scrollTop = this.logList.scrollHeight;
     this.first = false;
     this.busy = busy;
-    if (this.paused !== paused) { this.paused = paused; this.adminBar(); }
+    if (typeof board === 'string') this.onBoard(board);
     // 夜は会話を受けない。終わりの前に届いた質問の返事は、見せ終わってから休む
     const night = open === false && !busy && !(this.bubble && performance.now() < this.bubble.until);
     this.setOnline(paused ? false : open === false ? !night : ai !== false,
-      paused ? '会話は、いま止まっています' : night ? `おやすみ中です。${opens < 12 ? '朝' : ''}${opens}時にまた話そうね` : undefined);
+      paused ? notice || '会話は、いま止まっています' : night ? `おやすみ中です。${opens < 12 ? '朝' : ''}${opens}時にまた話そうね` : undefined);
     this.paint();
   }
 
   row(m) {
     const li = el('li', { className: m.who }, el('small', { textContent: m.who === 'ai' ? 'マスコット' : m.who === 'note' ? 'お知らせ' : `${m.name}さん` }), el('span', { textContent: m.text }));
     li.dataset.id = m.id;
-    if (this.conn?.admin) {       // 管理する人だけ：消す、この人を止める
-      const del = el('button', { type: 'button', textContent: '消す' });
-      del.setAttribute('aria-label', m.who === 'human' ? 'この質問と返事を消す' : 'この返事と質問を消す');
-      del.onclick = () => this.confirm(del, 'もう一度押すと消します', () => this.admin('/admin/delete', { id: m.id }, '消しました。'));
-      const act = el('div', { className: 'talk-act' }, del);
-      if (m.who === 'human') {
-        const stop = el('button', { type: 'button', textContent: 'この人を止める' });
-        stop.onclick = () => this.confirm(stop, 'もう一度押すと止めます', () => this.admin('/admin/block', { id: m.id }, `${m.name}さんの発言を止めました。`));
-        act.append(stop);
-      }
-      li.append(act);
-    }
     return li;
   }
 

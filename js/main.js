@@ -12,7 +12,7 @@ import { Works } from './works.js';
 import { Hologram, readActivities } from './hologram.js';
 import { People, KINDS, COLORS } from './people.js';
 import { Online, Bots, PLAZA } from './online.js';
-import { loadPass } from './pass.js';
+import { loadPass, door, send } from './pass.js';
 import { Post } from './post.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
 
@@ -206,6 +206,27 @@ async function start(kept = {}) {
     const list_ = tour.list.bind(tour);
     tour.list = () => { const view = board.view(tour.fov, room.bounds, (x, z) => walker.grid.isFree(x, z)), all = list_(); if (view) all.splice(1, 0, view); return all; };
   }
+  // 掲示板の内容。会話サーバーに記事があればそれを、なければ（読めないときも）activities.json を出す。
+  // 招待のない人は、online.json の board に入口が書いてあるときだけ、「だれでも」の記事を読む
+  const boardDoor = door(net.board || '');
+  let boardTry = 0, boardRead = false, boardMark;
+  const loadBoard = async () => {
+    const turn = ++boardTry, pass = loadPass(), stop = new AbortController(), late = setTimeout(() => stop.abort(), 6000);
+    let items = pass || boardDoor ? null : [];
+    try {
+      if (!items) {
+        const r = await (pass ? send(pass, '/board', {}, stop.signal) : fetch(`${boardDoor}/board`, { signal: stop.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }));
+        if (r.ok) items = readActivities(await r.json());
+      }
+    } catch { /* つながらないときは、今出ているままにする */ }
+    clearTimeout(late);
+    if (turn !== boardTry) return;
+    boardRead = !!items;
+    if (!items || !board) return;
+    if (items.length) await loadFonts(JSON.stringify(items));
+    if (turn === boardTry) board.change(items.length ? items : news);
+  };
+  const onBoard = mark => { if (!boardRead || (boardMark !== undefined && mark !== boardMark)) loadBoard(); boardMark = mark; };
   const showViews = () => {
     const views = tour.list();
     if (tour.current && !views.some(v => v.id === tour.current)) tour.current = null;
@@ -438,7 +459,7 @@ async function start(kept = {}) {
   const onChange = () => { showPeople(); if (!editor.active) wake(); };
 
   // マスコットとの会話（吹き出し、入力欄、会話の一覧）
-  const talk = Talk ? new Talk({ mascot, camera, wake, controls, canvas, eye: () => (tour.active ? tour.eye : walker), touring: () => tour.active }) : null;
+  const talk = Talk ? new Talk({ mascot, camera, wake, controls, canvas, eye: () => (tour.active ? tour.eye : walker), touring: () => tour.active, onBoard }) : null;
   if (mascot) document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 
   addEventListener('resize', resize);
@@ -472,12 +493,12 @@ async function start(kept = {}) {
   if (botCount) online = new Bots({ count: botCount, people, onChange, walkerFor: () => { const w = new Walker(walker.grid, walker.room), yaw = Math.random() * 6; w.place(arcade?.inPlaza ? { x: PLAZA.x + Math.random() * 16 - 8, z: PLAZA.z + Math.random() * 16 - 8, yaw } : { x: Math.random() * 5 - 2.5, z: Math.random() * 8 - 4.6, yaw }); return w; } });
   const setMail = on => { mail?.set(on); wake(); };   // 提案ポストに届いているか（true / false）。旗と鳥が切り替わる（?trial のときだけ）
   // サーバーから、届いているかどうかが来た。変わったときだけ伝える。何も付いていないときは、提案を受け取れないサーバー
-  let mailNow;
+  let mailNow, admin = null;                    // admin：操作盤
   const onMail = on => {
     if (on === mailNow) return;
     mailNow = on;
     post?.set(on);
-    talk?.setMail(on);
+    admin?.setMail(on);
     setMail(on === true);
   };
   // 招待リンクで入った人は、アバターの位置をやりとりする。札をもらったときに始め、使えなくなったらやめる
@@ -492,6 +513,19 @@ async function start(kept = {}) {
   };
   connect();
   addEventListener('techgare-pass', connect);
+  // 操作盤。管理リンクで入った人のときだけ読み込む
+  const manage = async () => {
+    const isAdmin = () => loadPass()?.role === 'admin';
+    if (isAdmin() && !admin) {
+      const { Admin } = await import('./admin.js');
+      admin ??= new Admin({ ready, pause, guests: !!boardDoor, changed: () => { talk?.poll(); loadBoard(); } });
+      admin.setMail(mailNow);
+    }
+    admin?.use(isAdmin() ? loadPass() : null);
+  };
+  const onPass = () => { loadBoard(); manage().catch(error => console.warn('admin', error)); };
+  onPass();
+  addEventListener('techgare-pass', onPass);
   try { arcade?.attach({
     world, room, walker, controls, sway, camera, calm, page,
     roomDetails: details,
@@ -541,7 +575,7 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: arcade?.inPlaza ? arcade.returnSpot() : { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { setMail, people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk, arcade };
+  window.techgare = { setMail, people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk, arcade, get admin() { return admin; } };
 
   connectLayout({
     onRemote(items) {

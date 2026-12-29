@@ -4,7 +4,7 @@
 動き方は2つ。
 - 既定：招待が必要。招待の合言葉で /join した人にだけ、署名した札を渡す。/log、/say、管理の操作は札が要る。
   秘密はリポジトリの外の設定ファイル（MASCOT_SECRETS、既定 ~/techgare-mascot-private/secrets.json）から読む。
-  使う道（/join /log /say /here /post /admin/...）にだけ答え、ページやファイルは配らない。
+  使う道（/join /log /say /here /post /board /admin/...）にだけ答え、ページやファイルは配らない。
 - TRIAL=1：招待なしの試作。このPCの中（Host が 127.0.0.1 / localhost）からだけ使える。
 
 待ち受けはどちらも 127.0.0.1 だけ。ポートは PORT、AIの接続先は AI_URL、話せる時間は OPEN_HOURS で変えられる。
@@ -12,7 +12,7 @@ Python の標準の機能だけで動く。"""
 import base64, hashlib, hmac, http.client, ipaddress, json, os, re, secrets, socket, stat, sys, threading, time, unicodedata
 import urllib.parse, urllib.request
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -45,6 +45,13 @@ POST_MINUTE = 2         # 1人が1分に送れる提案の数
 POST_DAY = 10           # 1人が1日に送れる提案の数
 POST_ALL_DAY = 100      # 全体で1日に送れる提案の数
 POST_KEEP = 300         # 取っておく提案の数（読んだものも含む）。いっぱいになったら、消すまで受け取らない
+BOARD_KINDS = ("学び舎", "会議", "開発", "イベント")   # 掲示板の種類（js/hologram.js の KINDS と同じ）
+BOARD_TITLE, BOARD_BODY = 20, 120   # 掲示板の題名と本文の長さ（字。js/hologram.js が出す長さと同じ）
+BOARD_KEEP = 100        # 掲示板に置ける件数（隠しているものも含む）
+BOARD_PAST = 3          # 1件ごとに残しておく、直す前の内容の数
+BOARD_SRC, BOARD_ALL = (60, 60), (600, 60)   # 札なしで掲示板を読める回数（接続元ごと、全体。1分あたり）
+REST_TEXT = "新しいAIを作っているので、お休み中です"   # 会話を止めている間の、初めの案内文
+REST_MAX = 40           # 案内文の長さ（字）
 DAYS = 30               # 札の有効期限（日）
 GRACE = 60              # 夜に最後の返事を出してから、全部消すまでの秒数（読み終わるための時間）
 
@@ -63,7 +70,7 @@ now = time.time         # 時計（試験では差し替える）
 
 def configure(env=os.environ):
     """環境変数から設定を読む。起動するときと、試験のときに呼ぶ。"""
-    global TRIAL, PORT, AI, OPENS, CLOSES, HOURS, SECRETS_PATH, POSTS_PATH, ORIGINS
+    global TRIAL, PORT, AI, OPENS, CLOSES, HOURS, SECRETS_PATH, POSTS_PATH, REST_PATH, BOARD_PATH, ORIGINS
     TRIAL = env.get("TRIAL") == "1"
     PORT = int(env.get("PORT", "8092"))
     AI = env.get("AI_URL", "http://127.0.0.1:8091/v1/chat/completions")
@@ -71,8 +78,10 @@ def configure(env=os.environ):
     HOURS = env.get("OPEN_HOURS", "7-22")
     OPENS, CLOSES = (0, 24) if HOURS == "always" else map(int, HOURS.split("-"))
     SECRETS_PATH = Path(env.get("MASCOT_SECRETS") or Path.home() / "techgare-mascot-private" / "secrets.json")
-    # 提案ポストの中身。リポジトリの外の、秘密と同じフォルダーに置く
+    # 提案ポストの中身、会話を止めているか、掲示板の記事。リポジトリの外の、秘密と同じフォルダーに置く
     POSTS_PATH = Path(env.get("MASCOT_POSTS") or SECRETS_PATH.parent / "posts.json")
+    REST_PATH = Path(env.get("MASCOT_REST") or SECRETS_PATH.parent / "rest.json")
+    BOARD_PATH = Path(env.get("MASCOT_BOARD") or SECRETS_PATH.parent / "board.json")
     # 試すときだけ、ほかの部屋のページ（http://127.0.0.1:N など）も許す。カンマ区切り
     extra = {o.strip() for o in env.get("MASCOT_ORIGINS", "").split(",") if o.strip()}
     for o in extra:
@@ -344,24 +353,116 @@ class Daily:
     def add(self, key): self.get(key); self.counts[key] = self.counts.get(key, 0) + 1
 
 
+# ---- 動かし直しても残すファイル ----
+
+def whole(n): return isinstance(n, int) and not isinstance(n, bool) and n > 0
+
+
+def load_file(path):
+    """本人だけが読める JSON のファイルを読む。ないときは FileNotFoundError、使えないときは OSError か ValueError。"""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077: raise PermissionError
+        try: return json.loads(f.read(2_000_001).decode("utf-8"))
+        except RecursionError: raise ValueError
+
+
+def save_file(path, data):
+    """別の名前で書き終えてから置き換える。途中で止まっても、前の中身が残る。"""
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+            f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
+    try:                                          # 置き換えたことも、ディスクに書いておく
+        d = os.open(path.parent, os.O_RDONLY)
+        try: os.fsync(d)
+        finally: os.close(d)
+    except OSError: pass
+
+
+# ---- 会話の停止 ----
+
+class Rest:
+    """AIとの会話を止めているか。ファイルに置き、サーバーを動かし直しても続ける。path が None なら、ファイルを使わない（試作）。
+    ファイルが読めないときは、止めた側に倒す（broken）。管理者が止め直すか再開すると、新しく書き直す。"""
+    def __init__(self, path):
+        self.path, self.lock = path, threading.Lock()
+        self.on, self.until, self.text, self.broken = False, None, REST_TEXT, False
+        self.saved = True                         # 今の様子が、ファイルにも書いてあるか
+        try: d = load_file(path) if path else None
+        except FileNotFoundError: return
+        except (OSError, ValueError) as e:
+            self.on = self.broken = True
+            return print("rest file unusable, conversation stays paused:", type(e).__name__, flush=True)
+        if d is None and not path: return
+        good = isinstance(d, dict) and set(d) == {"on", "until", "text"} and isinstance(d["on"], bool) and (d["until"] is None or whole(d["until"])) \
+            and isinstance(d["text"], str) and 0 < len(d["text"]) <= REST_MAX
+        if good: self.on, self.until, self.text = d["on"], d["until"], d["text"]
+        else:
+            self.on = self.broken = True
+            print("rest file unusable, conversation stays paused: ValueError", flush=True)
+
+    @property
+    def active(self):
+        """いま止めているか。朝までの停止は、時刻が来たら自然に解ける（書き直さなくても、動かし直しても同じ）。"""
+        return self.on and (self.until is None or now() < self.until)
+
+    def set(self, on, until=None, text=None):
+        """止める、または再開する。書き込めなかったとき、停止はそのまま効かせ（saved が False）、再開はしないで False を返す。"""
+        with self.lock:
+            text = text or self.text
+            try:
+                if self.path: save_file(self.path, {"on": on, "until": until, "text": text})
+                self.saved = True
+            except OSError as e:
+                print("rest not saved:", type(e).__name__, flush=True)
+                if not on: return False
+                self.saved = False
+            self.until, self.text = until, text
+            self.on = on
+            if self.saved: self.broken = False
+            return True
+
+
+def next_opening():
+    """次に会話を始める時刻（日本時間の OPENS 時）。夜中の0時を過ぎていれば、その日の朝。"""
+    t = jst()
+    day = t.replace(hour=OPENS, minute=0, second=0, microsecond=0)
+    return int((day if day > t else day + timedelta(days=1)).timestamp())
+
+
 # ---- 部屋の会話 ----
 
 class Room:
-    def __init__(self):
+    def __init__(self, rest=None):
+        self.rest = rest or Rest(None)            # 会話を止めているか
         self.log, self.next, self.lock, self.turn = [], 1, threading.Lock(), threading.Lock()
         self.waiting, self.last_reply = 0, 0      # 待っている質問の数、最後に返事を足した時刻
         self.gone = []                            # 消した発言の番号（開いている画面からも消すため）
         self.floor = 1                            # これより前の発言は、古くなって会話から外れた
         self.authors = {}                         # 発言の番号 → 札の番号（ほかの人には返さない）
-        self.blocked, self.paused = set(), False
+        self.blocked = set()
         self.minute, self.polls = Window(PER_MINUTE, 60), Window(POLLS, 60)
         self.daily = Daily()
+
+    @property
+    def paused(self): return self.rest.active
+
+    def halted(self): return 503, f"いまは会話を止めています。{self.rest.text}"
 
     def admit(self, who):
         """送ってよいか。だめなときは (コード, 理由の短い文) を返す。"""
         if not is_open(): return 503, closed_text()
         with self.lock:
-            if self.paused: return 503, "いまは会話を止めています。"
+            if self.paused: return self.halted()
             if who in self.blocked: return 403, "あなたの発言は、いま止められています。"
             if self.minute.full(who): return 429, "続けて送りすぎです。1分ほど待ってから話しかけてください。"
             if not TRIAL and self.daily.get(who) >= PER_DAY: return 429, "今日はもうたくさん話しました。また明日話しかけてください。"
@@ -380,12 +481,13 @@ class Room:
         """after より新しい発言と、今の様子（返事を作っているか、AIが動いているか、消された発言）。"""
         self.sweep()
         awake = is_open()
-        ai = ai_alive() if awake or self.waiting else False   # 夜は、終わりの前に受けた質問にだけ答える
+        paused = self.paused
+        ai = ai_alive() if awake and not paused or self.waiting else False   # 夜と停止中は、その前に受けた質問にだけ答える
         with self.lock:
             first = self.log[0]["id"] if self.log else self.next
             return {"items": [self.public(m) for m in self.log if m["id"] > after], "last": self.next - 1, "first": first,
                     "gone": [i for i in self.gone if i >= self.floor], "busy": self.waiting > 0, "waiting": self.waiting,
-                    "ai": ai, "open": awake, "opens": OPENS, "paused": self.paused}
+                    "ai": ai, "open": awake, "opens": OPENS, "paused": paused, "notice": self.rest.text if paused else "", "board": BOARD.mark if BOARD else ""}
 
     def add(self, **m):
         with self.lock:
@@ -404,7 +506,7 @@ class Room:
         try:
             with self.turn:                       # 返事は1つずつ順番に作る
                 with self.lock:
-                    if self.paused: return 503, "いまは会話を止めています。"
+                    if self.paused: return self.halted()
                     if who in self.blocked: return 403, "あなたの発言は、いま止められています。"
                 q = self.add(who="human", name=name, text=text, **({"sid": who} if who and not TRIAL else {}))
                 t = time.time()
@@ -443,9 +545,6 @@ class Room:
             if not who: return False
             self.blocked.add(who)
             return True
-
-    def pause(self, on):
-        with self.lock: self.paused = bool(on)
 
     def sweep(self):
         """夜の終わりの時刻を過ぎ、返事を待つ質問がなくなったら、会話を全部消す（返事を読む時間 GRACE だけ待つ）。"""
@@ -506,12 +605,7 @@ class PostBox:
     def waiting(self): return self.ok and any(not p["read"] for p in self.items)
 
     def load(self):
-        fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
-        with os.fdopen(fd, "rb") as f:
-            st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077: raise PermissionError
-            d = json.loads(f.read(2_000_001).decode("utf-8"))
-        whole = lambda n: isinstance(n, int) and not isinstance(n, bool) and n > 0
+        d = load_file(self.path)
         good = isinstance(d, dict) and whole(d.get("next")) and isinstance(d.get("items"), list) and all(
             isinstance(p, dict) and set(p) == {"id", "text", "at", "read"} and whole(p["id"]) and p["id"] < d["next"]
             and isinstance(p["text"], str) and whole(p["at"]) and isinstance(p["read"], bool) for p in d["items"])
@@ -519,23 +613,7 @@ class PostBox:
         self.items, self.next = d["items"], d["next"]
 
     def save(self, items, next_):
-        """別の名前で書き終えてから置き換える。途中で止まっても、前の中身が残る。"""
-        tmp = self.path.with_name(f".{self.path.name}.{secrets.token_hex(4)}")
-        try:
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"next": next_, "items": items}, f, ensure_ascii=False)
-                f.flush(); os.fsync(f.fileno())
-            os.replace(tmp, self.path)
-        except BaseException:
-            try: os.unlink(tmp)
-            except OSError: pass
-            raise
-        try:                                      # 置き換えたことも、ディスクに書いておく
-            d = os.open(self.path.parent, os.O_RDONLY)
-            try: os.fsync(d)
-            finally: os.close(d)
-        except OSError: pass
+        save_file(self.path, {"next": next_, "items": items})
         self.items, self.next = items, next_
         self.mail = self.waiting()
 
@@ -577,9 +655,124 @@ class PostBox:
     def drop(self, pid): return self.change(pid, lambda old: [p for p in old if p["id"] != pid])
 
 
+# ---- 活動の掲示板 ----
+
+def board_fields(d):
+    """送られてきた記事の中身を確かめ、そろえる。使えないときは、理由の文を返す。"""
+    day, kind, title, body, to, show = (d.get(k) for k in ("date", "kind", "title", "body", "to", "show"))
+    try: good = isinstance(day, str) and re.fullmatch(r"20\d\d-\d\d-\d\d", day, re.A) and date.fromisoformat(day)
+    except ValueError: good = False
+    if not good: return "日付を選んでください。"
+    if kind not in BOARD_KINDS: return "種類を選んでください。"
+    if not isinstance(title, str) or not isinstance(body, str) or to not in ("all", "members") or not isinstance(show, bool): return "送られた形が正しくありません。"
+    title, body = re.sub(r"\s+", " ", tidy(title)).strip(), tidy_post(body)
+    if not INVISIBLE.sub("", title): return "題名を書いてください。"
+    if len(title) > BOARD_TITLE: return f"題名は{BOARD_TITLE}字までです。"
+    if len(body) > BOARD_BODY: return f"本文は{BOARD_BODY}字までです。"
+    return {"date": day, "kind": kind, "title": title, "body": body, "to": to, "show": show}
+
+
+class Board:
+    """活動の掲示板の記事。書けるのは管理者だけ。to が all の記事はだれでも、members の記事は札を持つ人だけが読める。
+    show が False の記事は、管理者のほかには返さない。直す前の内容（past）と、最後に消した1件（trash）も残す。"""
+    TEXT = ("date", "kind", "title", "body")
+
+    def __init__(self, path):
+        self.path, self.lock = Path(path), threading.Lock()
+        self.data, self.ok = {"next": 1, "items": [], "trash": None}, True
+        self.src, self.every = Window(*BOARD_SRC), Window(*BOARD_ALL)
+        try:
+            d = load_file(self.path)
+            if not self.good(d): raise ValueError
+            self.data = d
+        except FileNotFoundError: pass
+        except (OSError, ValueError) as e:        # 読めないファイルには上書きしない
+            self.ok = False
+            print("board unusable:", type(e).__name__, flush=True)
+        self.stamp()
+
+    @classmethod
+    def good(cls, d):
+        def text(p): return all(isinstance(p[k], str) for k in cls.TEXT)
+        def item(p):
+            return isinstance(p, dict) and set(p) == {"id", "rev", "to", "show", "past", *cls.TEXT} and whole(p["id"]) and p["id"] < d["next"] and whole(p["rev"]) \
+                and text(p) and p["to"] in ("all", "members") and isinstance(p["show"], bool) \
+                and isinstance(p["past"], list) and all(isinstance(q, dict) and set(q) == set(cls.TEXT) and text(q) for q in p["past"])
+        return isinstance(d, dict) and set(d) == {"next", "items", "trash"} and whole(d["next"]) and isinstance(d["items"], list) \
+            and all(item(p) for p in d["items"]) and (d["trash"] is None or item(d["trash"]))
+
+    def seen(self, member):
+        """見せてよい記事だけを、新しい順に。番号や、ほかに記事があるかどうかは返さない。"""
+        items = [p for p in self.sorted() if p["show"] and (member or p["to"] == "all")]
+        return [{**{k: p[k] for k in self.TEXT}, "public": True} for p in items]
+
+    def sorted(self): return sorted(self.data["items"], key=lambda p: (p["date"], p["id"]), reverse=True)
+
+    def stamp(self):
+        """札を持つ人に見える中身の印。開いている画面は、これが変わったときだけ読み直す。"""
+        self.mark = hashlib.sha256(json.dumps(self.seen(True)).encode()).hexdigest()[:12]
+
+    def busy(self, src):
+        """札なしの読み込みが多すぎないか。"""
+        with self.lock:
+            if self.src.full(src) or self.every.full("*"): return True
+            self.src.add(src); self.every.add("*")
+            return False
+
+    # 管理者の操作
+    def all(self):
+        with self.lock: return {"items": [dict(p) for p in self.sorted()], "trash": self.data["trash"] and self.data["trash"]["title"]}
+
+    def change(self, make):
+        """make(前の中身) で新しい中身を作って書く。make が (コード, 理由) を返したら、何も変えない。できたら None。"""
+        with self.lock:
+            if not self.ok: return 503, "掲示板のファイルを読めません。"
+            new = make(self.data)
+            if isinstance(new, tuple): return new
+            try: save_file(self.path, new)
+            except OSError as e:
+                print("board not saved:", type(e).__name__, flush=True)
+                return 503, "保存できませんでした。時間をおいて、もう一度押してください。"
+            self.data = new
+            self.stamp()
+
+    GONE = 404, "その記事は、もうありません。"
+    FULL = 507, f"掲示板は{BOARD_KEEP}件までです。古いものを消してください。"
+
+    def add(self, fields):
+        def make(d):
+            if len(d["items"]) >= BOARD_KEEP: return self.FULL
+            return dict(d, next=d["next"] + 1, items=d["items"] + [{"id": d["next"], "rev": 1, **fields, "past": []}])
+        return self.change(make)
+
+    def edit(self, pid, rev, fields):
+        def make(d):
+            old = next((p for p in d["items"] if p["id"] == pid), None)
+            if not old: return self.GONE
+            if old["rev"] != rev: return 409, "ほかの画面で先に直されています。一覧を開き直してください。"
+            was = {k: old[k] for k in self.TEXT}
+            past = old["past"] if all(fields[k] == was[k] for k in self.TEXT) else ([was] + old["past"])[:BOARD_PAST]
+            return dict(d, items=[{**old, **fields, "rev": rev + 1, "past": past} if p is old else p for p in d["items"]])
+        return self.change(make)
+
+    def drop(self, pid):
+        def make(d):
+            old = next((p for p in d["items"] if p["id"] == pid), None)
+            return dict(d, items=[p for p in d["items"] if p is not old], trash=old) if old else self.GONE
+        return self.change(make)
+
+    def undo(self):
+        def make(d):
+            if not d["trash"]: return 404, "元に戻せるものがありません。"
+            if len(d["items"]) >= BOARD_KEEP: return self.FULL
+            return dict(d, items=d["items"] + [d["trash"]], trash=None)
+        return self.change(make)
+
+
 ROOM = None
 PEOPLE = None
 POSTS = None
+BOARD = None
 
 
 # ---- 入口 ----
@@ -609,7 +802,8 @@ class Server(ThreadingHTTPServer):
         print("request error:", sys.exc_info()[0].__name__, flush=True)
 
 
-ROUTES = {"/join", "/log", "/say", "/here", "/post", "/admin/delete", "/admin/block", "/admin/pause", "/admin/posts", "/admin/read", "/admin/drop"}
+ROUTES = {"/join", "/log", "/say", "/here", "/post", "/board", "/admin/delete", "/admin/block", "/admin/pause", "/admin/posts", "/admin/read", "/admin/drop",
+          "/admin/state", "/admin/board", "/admin/board/save", "/admin/board/drop", "/admin/board/undo"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -755,6 +949,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path != "/log": return self.reply(404, {})
             after = urllib.parse.parse_qs(u.query).get("after")
             if not after: return self.reply(200, [Room.public(m) for m in ROOM.log])   # 全部（試すページ用）
+        elif u.path == "/board":                  # 札なし：だれでも見てよい記事だけ
+            if BOARD.busy(self.source()): return self.reply(429, {})
+            return self.reply(200, {"items": BOARD.seen(False)}) if BOARD.ok else self.reply(503, {})
         elif u.path != "/log": return self.reply(405, {})
         else:
             p = self.member()
@@ -791,12 +988,21 @@ class Handler(BaseHTTPRequestHandler):
             if others is None: return self.reply(429, {"error": "送りすぎです。"})
             self.reply(200, {"people": others, "mail": POSTS.mail})   # mail：読んでいない提案があるか（中身も数も返さない）
         elif route == "/post": self.suggest(d, p["i"])
+        elif route == "/board":
+            if self.polled(p): self.reply(200, {"items": BOARD.seen(True)}) if BOARD.ok else self.reply(503, {})
+        elif route == "/admin/state": self.reply(200, self.state())
+        elif route.startswith("/admin/board"): self.board(route, d)
         elif route == "/admin/posts":
             posts = POSTS.all()
             self.reply(503, {"error": "提案のファイルを読めません。"}) if posts is None else self.reply(200, {"posts": posts})
         elif route == "/admin/pause":
-            if not isinstance(d.get("on"), bool): return self.reply(400, {})
-            ROOM.pause(d["on"]); self.reply(200, {"paused": d["on"]})
+            on, till, text = d.get("on"), d.get("till", "forever"), d.get("text", "")
+            if not isinstance(on, bool) or till not in ("forever", "morning") or not isinstance(text, str) or len(text) > 200: return self.reply(400, {})
+            text = re.sub(r"\s+", " ", tidy(text)).strip()
+            if len(text) > REST_MAX: return self.reply(400, {"error": f"案内文は{REST_MAX}字までです。"})
+            if not ROOM.rest.set(on, next_opening() if on and till == "morning" else None, text if INVISIBLE.sub("", text) else REST_TEXT if on else None):
+                return self.reply(503, {"error": "保存できなかったので、再開していません。時間をおいて、もう一度押してください。"})
+            self.reply(200, self.state())
         else:
             mid = d.get("id")
             if not isinstance(mid, int) or isinstance(mid, bool) or not 0 < mid < 10**9: return self.reply(400, {})
@@ -805,6 +1011,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(503 if done is None else 200 if done else 404, {"ok": bool(done)})
             done = ROOM.delete(mid) if route == "/admin/delete" else ROOM.block(mid)
             self.reply(200 if done else 404, {"ok": done})
+
+    def state(self):
+        """操作盤に出す、今の様子。AIは、停止中や夜でも、動いているかだけを見る（質問は送らない）。"""
+        r = ROOM.rest
+        return {"paused": r.active, "until": r.until if r.active else None, "text": r.text, "saved": r.saved, "broken": r.broken,
+                "ai": ai_alive(), "open": is_open(), "opens": OPENS, "closes": CLOSES, "waiting": ROOM.waiting,
+                "posts": POSTS.ok, "mail": POSTS.mail, "board": BOARD.ok}
+
+    def board(self, route, d):
+        if route == "/admin/board":
+            return self.reply(200, BOARD.all()) if BOARD.ok else self.reply(503, {"error": "掲示板のファイルを読めません。"})
+        if route == "/admin/board/undo": why = BOARD.undo()
+        else:
+            pid, rev, fields = d.get("id"), d.get("rev"), None
+            if pid is not None and not whole(pid): return self.reply(400, {})
+            if route == "/admin/board/save":
+                fields = board_fields(d)
+                if isinstance(fields, str): return self.reply(400, {"error": fields})
+                if pid is not None and not whole(rev): return self.reply(400, {})
+                why = BOARD.add(fields) if pid is None else BOARD.edit(pid, rev, fields)
+            elif pid is None: return self.reply(400, {})
+            else: why = BOARD.drop(pid)
+        self.reply(why[0], {"error": why[1]}) if why else self.reply(200, BOARD.all())
 
     def join(self):
         """招待の合言葉を確かめ、札を渡す。"""
@@ -877,8 +1106,9 @@ SECRETS = None
 
 def reset():
     """会話と回数を、最初の状態にする（起動するときと、試験のとき）。"""
-    global ROOM, PEOPLE, POSTS, JOIN
-    ROOM, PEOPLE = Room(), People()
+    global ROOM, PEOPLE, POSTS, BOARD, JOIN
+    ROOM, PEOPLE = Room(Rest(None if TRIAL else REST_PATH)), People()
+    BOARD = None if TRIAL else Board(BOARD_PATH)
     POSTS = None if TRIAL else PostBox(POSTS_PATH)      # 招待なしの試作では、提案を受け取らない
     JOIN = {"bad_src": Window(*JOIN_BAD_SRC), "bad_all": Window(*JOIN_BAD_ALL),
             "new_src": Window(*JOIN_NEW_SRC), "new_all": Window(*JOIN_NEW_ALL)}

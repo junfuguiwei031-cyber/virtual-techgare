@@ -92,6 +92,8 @@ class Base(unittest.TestCase):
         cls.httpd.shutdown(); cls.httpd.server_close(); cls.ai.shutdown(); cls.ai.server_close()
 
     def setUp(self):
+        for name in ("rest.json", "board.json"):
+            for p in PATH.parent.glob(f"*{name}*"): p.unlink()
         CLOCK[0] = NOON
         MOCK.update(delay=0.0, fail=False, health=True, last=None, calls=0, raw=None)
         server.HEALTH.update(ok=None, at=0)
@@ -926,6 +928,252 @@ class Post(Base):
         for j in jobs: j.join()
         items = json.loads(self.file.read_text(encoding="utf-8"))["items"]
         self.assertEqual((len(items), len({p["id"] for p in items})), (12, 12))
+
+
+ADMIN = [("/admin/state", {}), ("/admin/pause", {"on": True}), ("/admin/pause", {"on": False}), ("/admin/delete", {"id": 1}), ("/admin/block", {"id": 1}),
+         ("/admin/posts", {}), ("/admin/read", {"id": 1}), ("/admin/drop", {"id": 1}), ("/admin/board", {}), ("/admin/board/save", {}),
+         ("/admin/board/drop", {"id": 1}), ("/admin/board/undo", {})]
+
+
+class Panel(Base):
+    """操作盤：管理の札がないと、どの操作もできない。会話の停止は、動かし直しても続く。"""
+    HERE = {"tab": "aaaaaaaaaa", "s": ""}
+
+    def setUp(self):
+        super().setUp()
+        self.file = PATH.parent / "rest.json"
+        self.a, self.m = self.join(self.sec["admin"]), self.join()
+
+    def pause(self, on=True, token=None, **more): return self.call("POST", "/admin/pause", {"on": on, **more}, token or self.a)
+    def state(self):
+        s, d, _ = self.call("POST", "/admin/state", {}, self.a)
+        self.assertEqual(s, 200, d)
+        return d
+
+    def test_only_admin(self):
+        self.assertEqual({r for r, _ in ADMIN}, {r for r in server.ROUTES if r.startswith("/admin/")})   # 道を足したら、ここにも足す
+        for hour in (12, 23):                                        # 昼も夜も
+            CLOCK[0] = at(hour)
+            for path, body in ADMIN:
+                self.assertEqual(self.call("POST", path, body)[0], 401, path)
+                self.assertEqual(self.call("POST", path, body, self.m)[:2], (403, {}), path)
+                self.assertEqual(self.call("POST", path, body, self.a, {"Origin": "https://evil.example"})[0], 403, path)
+                self.assertEqual(self.call("GET", path, token=self.a)[0], 405, path)
+        self.assertFalse(self.log(self.m)["paused"])
+        self.assertFalse(self.file.exists())
+
+    def test_pause_lasts(self):
+        s, d, _ = self.pause(text="  準備の\n ため休みます ")
+        self.assertEqual((s, d["paused"], d["until"], d["text"], d["saved"], d["broken"]), (200, True, None, "準備の ため休みます", True, False))
+        self.assertEqual(os.stat(self.file).st_mode & 0o777, 0o600)
+        for _ in range(2):                                           # 動かし直しても続く
+            server.reset()
+            d = self.log(self.m)
+            self.assertEqual((d["paused"], d["notice"]), (True, "準備の ため休みます"))
+            s, d, _ = self.say(self.m); self.assertEqual(s, 503); self.assertIn("準備の ため休みます", d["error"])
+            CLOCK[0] += 3 * 86400
+        self.assertEqual(self.pause(False)[1]["paused"], False)
+        server.reset()
+        d = self.log(self.m)
+        self.assertEqual((d["paused"], d["notice"]), (False, ""))
+        self.assertEqual(self.say(self.m)[0], 200)
+        self.assertEqual(self.state()["text"], "準備の ため休みます")   # 次に止めるときのために、文は残る
+
+    def test_until_morning(self):
+        for start, end in ((at(12), at(7, day=26)), (at(23), at(7, day=26)), (at(2, day=26), at(7, day=26)), (at(7, day=26), at(7, day=27))):
+            CLOCK[0] = start
+            self.assertEqual(self.pause(till="morning")[1]["until"], end)
+            server.reset()
+            CLOCK[0] = end - 1; self.assertTrue(self.log(self.m)["paused"])
+            CLOCK[0] = end; self.assertFalse(self.log(self.m)["paused"])   # 朝になったら、何もしなくても再開する
+            self.assertEqual(self.say(self.m)[0], 200)
+            server.reset(); self.assertFalse(self.log(self.m)["paused"])
+            self.assertIsNone(self.state()["until"])
+        CLOCK[0] = at(12); self.pause(till="morning"); self.pause()    # 止め直すと、再開するまで続く
+        CLOCK[0] = at(12, day=28); self.assertTrue(self.log(self.m)["paused"])
+
+    def test_no_question_to_ai(self):
+        self.pause()
+        for t in (self.m, self.a): self.assertEqual(self.say(t)[0], 503)
+        server.reset(); self.say(self.m); self.log(self.m)
+        self.assertEqual((MOCK["calls"], self.log(self.m)["items"]), (0, []))
+        self.pause(False)
+        # 順番を待っている間に止めたら、待っていた質問も送らない
+        MOCK["delay"] = 0.5; got = []
+        jobs = [threading.Thread(target=lambda i=i: got.append(self.say(self.join(), f"質問{i}")[0])) for i in range(3)]
+        for j in jobs: j.start()
+        until = time.time() + 5
+        while (server.ROOM.waiting < 3 or not MOCK["calls"]) and time.time() < until: time.sleep(0.01)
+        self.pause()
+        for j in jobs: j.join()
+        self.assertEqual((MOCK["calls"], sorted(got)), (1, [200, 503, 503]))
+
+    def test_others_go_on(self):
+        self.pause()
+        self.assertEqual(self.call("POST", "/here", self.HERE, self.m)[:2], (200, {"people": {}, "mail": False}))
+        self.assertEqual(self.call("POST", "/post", {"text": "停止中の提案"}, self.m)[0], 200)
+        self.assertIs(self.call("POST", "/here", self.HERE, self.m)[1]["mail"], True)
+        self.assertEqual(self.call("POST", "/board", {}, self.m)[0], 200)
+        d = self.state(); self.assertEqual((d["ai"], d["mail"], d["posts"], d["board"]), (True, True, True, True))
+        self.assertFalse(self.log(self.m)["ai"])                     # 停止中は、AIの様子を聞きに行かない
+        self.call("POST", "/admin/drop", {"id": self.call("POST", "/admin/posts", {}, self.a)[1]["posts"][0]["id"]}, self.a)
+
+    def test_night(self):
+        CLOCK[0] = at(23)
+        d = self.state(); self.assertEqual((d["open"], d["opens"], d["closes"], d["paused"]), (False, 7, 22, False))
+        self.assertEqual(self.pause()[0], 200)
+        CLOCK[0] = at(8, day=26); self.assertTrue(self.log(self.m)["paused"])
+
+    def test_shape(self):
+        for body in ({}, {"on": 1}, {"on": True, "till": "x"}, {"on": True, "till": 5}, {"on": True, "text": 5}, {"on": True, "text": "あ" * 41}, {"on": True, "text": "a" * 201}):
+            self.assertEqual(self.call("POST", "/admin/pause", body, self.a)[0], 400, body)
+        self.assertFalse(self.state()["paused"])
+        self.assertEqual(self.pause(text="あ" * 40)[1]["text"], "あ" * 40)
+        self.assertEqual(self.pause(text=" \u200b\u202e")[1]["text"], server.REST_TEXT)
+
+    def test_broken_file(self):
+        """止めたかどうか分からないときは、止めておく。"""
+        good = json.dumps({"on": False, "until": None, "text": "x"})
+        self.pause(False)
+        for raw, mode in ((good[:-3], 0o600), ("[]", 0o600), ("null", 0o600), ("", 0o600), (good.replace("false", "0"), 0o600), (good.replace("null", "-5"), 0o600), (good, 0o644)):
+            write_json(self.file, raw, mode)
+            server.reset()
+            d = self.state(); self.assertEqual((d["paused"], d["broken"]), (True, True), raw)
+            self.assertEqual(self.say(self.m)[0], 503)
+            self.assertEqual(self.call("POST", "/here", self.HERE, self.m)[0], 200)
+        self.assertEqual(MOCK["calls"], 0)
+        d = self.pause(False)[1]; self.assertEqual((d["paused"], d["broken"]), (False, False))   # 操作盤から直せる
+        server.reset(); self.assertEqual(self.say(self.m)[0], 200)
+
+    def test_write_fails(self):
+        real = os.replace
+        def broken(*x): raise OSError("full")
+        os.replace = broken
+        try: s, d, _ = self.pause()
+        finally: os.replace = real
+        self.assertEqual((s, d["paused"], d["saved"]), (200, True, False))   # 書けなくても、いまは止める
+        self.assertEqual(self.pause()[1]["saved"], True)
+        os.replace = broken
+        try: self.assertEqual(self.pause(False)[0], 503)
+        finally: os.replace = real
+        self.assertTrue(self.state()["paused"])
+        self.assertEqual([p.name for p in PATH.parent.glob(".rest*")], [])
+
+
+class BoardTest(Base):
+    ONE = {"date": "2026-12-24", "kind": "開発", "title": "題名", "body": "本文\n二行め", "to": "members", "show": True}
+
+    def setUp(self):
+        super().setUp()
+        self.file = PATH.parent / "board.json"
+        self.a, self.m = self.join(self.sec["admin"]), self.join()
+
+    def ask(self, route, body=None, want=200):
+        s, d, _ = self.call("POST", "/admin/board" + route, body or {}, self.a)
+        self.assertEqual(s, want, d)
+        return d
+
+    def save(self, want=200, **more): return self.ask("/save", {**self.ONE, **more}, want)
+    def member(self): return self.call("POST", "/board", {}, self.m)[1]["items"]
+    def public(self): return self.call("GET", "/board")[1]["items"]
+
+    def test_edit_drop_undo(self):
+        self.assertEqual((self.ask(""), self.member(), self.public()), ({"items": [], "trash": None}, [], []))
+        d = self.save(); one = d["items"][0]
+        self.assertEqual({k: one[k] for k in self.ONE}, self.ONE)
+        self.assertEqual(self.member(), [{"date": "2026-12-24", "kind": "開発", "title": "題名", "body": "本文\n二行め", "public": True}])
+        two = self.save(title="新しい", date="2026-12-25")["items"][0]
+        self.assertEqual([p["title"] for p in self.member()], ["新しい", "題名"])   # 新しい順
+        for i in range(5): one = next(p for p in self.save(id=one["id"], rev=one["rev"], title=f"直し{i}")["items"] if p["id"] == one["id"])
+        self.assertEqual([q["title"] for q in one["past"]], ["直し3", "直し2", "直し1"])   # 直す前の内容が、3つまで残る
+        one = next(p for p in self.save(id=one["id"], rev=one["rev"], title="直し4", show=False)["items"] if p["id"] == one["id"])
+        self.assertEqual(len(one["past"]), 3); self.assertEqual(one["past"][0]["title"], "直し3")   # 出す・隠すだけなら、増えない
+        self.assertEqual([p["title"] for p in self.member()], ["新しい"])
+        # 消す、元に戻す（1回だけ）
+        d = self.ask("/drop", {"id": two["id"]}); self.assertEqual((len(d["items"]), d["trash"]), (1, "新しい"))
+        self.assertEqual(self.member(), [])
+        server.reset()                                               # 動かし直したあとでも戻せる
+        d = self.ask("/undo"); self.assertEqual((d["items"][0], d["trash"]), (two, None))
+        self.ask("/undo", want=404); self.ask("/drop", {"id": 99}, 404); self.save(404, id=99, rev=1)
+
+    def test_who_sees(self):
+        """だれでも／招待された人だけ／隠す。鍵なしで漏れない。"""
+        self.save(title="ひみつ"); self.save(title="だれでも", to="all"); self.save(title="下書き", to="all", show=False); self.save(title="隠し", show=False)
+        s, d, r = self.call("GET", "/board")
+        self.assertEqual((s, [p["title"] for p in d["items"]], set(d), set(d["items"][0])), (200, ["だれでも"], {"items"}, {"date", "kind", "title", "body", "public"}))
+        self.assertEqual({p["title"] for p in self.member()}, {"ひみつ", "だれでも"})
+        self.assertNotIn("to", self.member()[0])
+        self.assertEqual(self.call("GET", "/board", token=self.a)[1], d)   # GET は、札を付けても同じ
+        self.assertEqual(self.call("POST", "/board", {})[0], 401)
+        self.assertEqual(self.call("GET", "/board", headers={"Origin": "https://evil.example"})[0], 403)
+        one = next(p for p in self.ask("")["items"] if p["title"] == "だれでも")
+        self.save(id=one["id"], rev=one["rev"], title="だれでも", to="members")
+        self.assertEqual(self.public(), [])                          # 見せる相手をせばめると、すぐに消える
+        for p in (self.log(self.m), self.call("POST", "/here", {"tab": "aaaaaaaaaa", "s": ""}, self.m)[1]):
+            self.assertNotIn("下書き", json.dumps(p, ensure_ascii=False))
+
+    def test_mark(self):
+        mark = lambda: self.log(self.m)["board"]
+        first = mark(); self.save(title="下書き", show=False); self.assertEqual(mark(), first)   # 見えない記事では変わらない
+        self.save(); self.assertNotEqual(mark(), first)
+
+    def test_shape(self):
+        for more in ({"date": "2026-02-30"}, {"date": "2026-1-1"}, {"date": 5}, {"date": "1999-01-01"}, {"kind": "雑談"}, {"kind": ["開発"]}, {"title": ""}, {"title": " \u200b"},
+                     {"title": "あ" * 21}, {"title": None}, {"body": "あ" * 121}, {"body": 5}, {"to": "x"}, {"to": None}, {"show": 1}, {"id": "1"}, {"id": True}, {"id": 1}, {"id": 1, "rev": 0}):
+            self.save(400, **more)
+        for body in ({}, {"id": 0}, {"id": "1"}): self.ask("/drop", body, 400)
+        self.save(title="あ" * 20, body="い" * 120)
+        d = self.save(title="<b>x</b>\u202e\n", body="<img src=x onerror=alert(1)>\u0007")
+        self.assertEqual((d["items"][0]["title"], d["items"][0]["body"]), ("<b>x</b>", "<img src=x onerror=alert(1)>"))   # ただの文字のまま残す（画面でも文字として出す）
+
+    def test_two_screens(self):
+        one = self.save()["items"][0]
+        self.save(id=one["id"], rev=one["rev"], title="先")
+        self.assertIn("ほかの画面", self.save(409, id=one["id"], rev=one["rev"], title="後")["error"])
+        self.assertEqual(self.member()[0]["title"], "先")
+
+    def test_full(self):
+        keep = server.BOARD_KEEP
+        server.BOARD_KEEP = 3
+        try:
+            for i in range(3): d = self.save()
+            self.save(507); self.ask("/drop", {"id": 1}); self.save(); self.ask("/undo", want=507)
+        finally: server.BOARD_KEEP = keep
+        self.ask("/undo"); self.assertEqual(len(self.ask("")["items"]), 4)
+
+    def test_polls(self):
+        for _ in range(server.BOARD_SRC[0]): self.assertEqual(self.call("GET", "/board", headers={"X-Forwarded-For": "203.0.113.5"})[0], 200)
+        self.assertEqual(self.call("GET", "/board", headers={"X-Forwarded-For": "203.0.113.5"})[0], 429)
+        self.assertEqual(self.call("GET", "/board", headers={"X-Forwarded-For": "203.0.113.6"})[0], 200)
+
+    def test_file(self):
+        self.save(); self.ask("/drop", {"id": 1}); self.save()
+        self.assertEqual(os.stat(self.file).st_mode & 0o777, 0o600)
+        before = self.file.read_bytes(); server.reset(); self.assertEqual(len(self.member()), 1)
+        real = os.replace
+        def broken(*x): raise OSError("full")
+        os.replace = broken
+        try: self.assertIn("保存できませんでした", self.save(503, title="だめ")["error"])
+        finally: os.replace = real
+        self.assertEqual((self.file.read_bytes(), len(self.member())), (before, 1))
+        self.assertEqual([p.name for p in PATH.parent.glob(".board*")], [])
+        # 読めないファイルは上書きしない。ほかの機能は動く
+        good = before.decode("utf-8")
+        for raw, mode in ((good[:-5], 0o600), ("{}", 0o600), (good.replace('"members"', '"x"'), 0o600), (good.replace('"rev": 1', '"rev": 0'), 0o600), (good, 0o644)):
+            fd = os.open(self.file, os.O_WRONLY | os.O_TRUNC); os.write(fd, raw.encode("utf-8")); os.close(fd); os.chmod(self.file, mode)
+            server.reset()
+            self.assertEqual((self.call("GET", "/board")[0], self.call("POST", "/board", {}, self.m)[0]), (503, 503))
+            self.ask("", want=503); self.save(503); self.ask("/undo", want=503)
+            self.assertIs(self.call("POST", "/admin/state", {}, self.a)[1]["board"], False)
+            self.assertEqual(self.say(self.m)[0], 200)
+            self.assertEqual(self.file.read_bytes().decode("utf-8"), raw)
+            CLOCK[0] += 60
+
+    def test_same_words(self):
+        """長さと種類の決まりが、画面の側と同じ。"""
+        js = (HERE.parent / "js" / "hologram.js").read_text(encoding="utf-8")
+        for k in server.BOARD_KINDS: self.assertIn(f"{k}: ", js)
+        self.assertIn(f"cut(v.title, {server.BOARD_TITLE})", js); self.assertIn(f"cut(v.body, {server.BOARD_BODY})", js)
 
 
 
