@@ -5,10 +5,13 @@ import { loadModel } from './room.js';
 // 並べる作品と本のリンク先は works.json に書く
 const NEAR = 3.4, LOAD = 5.5;                 // この距離（m）で、ボタンを出す・作品を読み込む
 const LIMIT = 512 * 1024;                     // 1作品の大きさの上限（0.5MB）
+const FINE = 5 * 1024 * 1024;                 // 細かい版（works.json の fine）の上限。「作品を見る」で開いたときだけ読む
 const TOP = 1.212, FRONT = 0.05;              // 棚の上の高さと、奥行きの中での位置（m）
 const SPOTS = [0.69, 0.5, 0.31, 0.12];        // 作品を置く場所。左から順（m）
 const BOOKS = { x: 0.04, y: 1.35, z: -0.4, w: 0.2, h: 0.3, d: 0.78 };
 const TALL = 0.2, WIDE = 0.15;                // 棚に置くときの、高さと幅の上限（m）
+const MOST = 0.19;                            // works.json の wide で広げられる幅の上限（m）。作品の間かくと同じなので、となりとぶつからない
+const MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'];
 
 const PAGE = `
 <div class="works-stage"><canvas tabindex="0" aria-label="作品の3Dモデル。ドラッグか左右の矢印キーで回せます"></canvas><p class="works-wait" aria-live="polite"></p>
@@ -23,11 +26,13 @@ function readLink(v) {
   try { const u = new URL(v); return u.protocol === 'https:' && u.hostname === 'drive.google.com' ? u.href : ''; } catch { return ''; }
 }
 
-// base は、3Dモデルが置いてある場所。空ならこのページと同じ場所
+const FILE = /^works\/[\w-]+\.glb$/;
+// base は、3Dモデルが置いてある場所。空ならこのページと同じ場所。fine（細かい版）と wide（棚での幅）は、なくてよい
 function readWorks(list, base = '') {
   return (Array.isArray(list) ? list : []).map(w => ({
-    title: text(w?.title, 30), maker: text(w?.maker, 30), status: text(w?.status, 12), summary: text(w?.summary, 40), detail: text(w?.detail, 200), model: text(w?.model, 120)
-  })).filter(w => w.title && /^works\/[\w-]+\.glb$/.test(w.model)).map(w => ({ ...w, model: base + w.model, sample: !base && w.model.startsWith('works/sample_') }));
+    title: text(w?.title, 30), maker: text(w?.maker, 30), status: text(w?.status, 12), summary: text(w?.summary, 40), detail: text(w?.detail, 200), model: text(w?.model, 120),
+    fine: FILE.test(text(w?.fine, 120)) ? base + text(w.fine, 120) : '', wide: Number.isFinite(w?.wide) ? Math.min(MOST, Math.max(WIDE, w.wide)) : WIDE
+  })).filter(w => w.title && FILE.test(w.model)).map(w => ({ ...w, model: base + w.model, sample: !base && w.model.startsWith('works/sample_') }));
 }
 // 作品専用の置き場所から一覧を読む。読めなくても、部屋と見本はそのまま使える
 async function readPublished(base) {
@@ -45,6 +50,7 @@ export class Works {
     this.list = [];
     this.books = {};
     this.models = new Map();
+    this.fines = new Map();
     this.queue = Promise.resolve();
     this.hits = [];
     this.close = false;
@@ -86,6 +92,7 @@ export class Works {
       spot.rotation.y = Math.PI / 2;
       const plate = new THREE.Mesh(base, wood);
       plate.position.y = 0.007;
+      plate.scale.x = plate.scale.z = Math.min(0.186 / 0.16, this.list[i].wide / WIDE);   // となりの台と重ならない所まで
       spot.add(plate);
       this.stand.add(spot);
       zone(FRONT, TOP + 0.13, z, 0.2, 0.28, 0.188, i);
@@ -218,7 +225,7 @@ export class Works {
     this.filled = true;
     this.spots.forEach((spot, i) => this.model(i).then(m => {
       const item = m.clone(), size = m.userData.size;
-      item.scale.setScalar(Math.min(TALL / size.y, WIDE / Math.max(size.x, size.z)));
+      item.scale.setScalar(Math.min(TALL / size.y, this.list[i].wide / Math.max(size.x, size.z)));
       item.position.y = 0.014;
       spot.add(item);
       this.redraw();
@@ -228,17 +235,34 @@ export class Works {
   // 1つずつ順に読み、一度読んだものは使い回す。底の中心を原点にそろえる
   model(i) {
     if (this.models.has(i)) return this.models.get(i);
-    const job = this.queue.then(async () => {
-      const raw = await loadModel(this.list[i].model, size => { if (size > LIMIT) throw new Error(`${this.list[i].model}: 0.5MBを超えています`); });
-      const b = new THREE.Box3().setFromObject(raw), c = b.getCenter(new THREE.Vector3()), whole = new THREE.Group();
-      if (b.isEmpty()) throw new Error(`${this.list[i].model}: 形がありません`);
-      raw.position.sub(new THREE.Vector3(c.x, b.min.y, c.z));
-      whole.add(raw);
-      whole.userData.size = b.getSize(new THREE.Vector3());
-      return whole;
-    });
+    const job = this.queue.then(() => this.read(this.list[i].model, LIMIT, '0.5MB'));
     this.queue = job.catch(() => {});
     this.models.set(i, job);
+    return job;
+  }
+
+  async read(url, limit, label) {
+    const raw = await loadModel(url, size => { if (size > limit) throw new Error(`${url}: ${label}を超えています`); });
+    const b = new THREE.Box3().setFromObject(raw), c = b.getCenter(new THREE.Vector3()), whole = new THREE.Group();
+    if (b.isEmpty()) throw new Error(`${url}: 形がありません`);
+    raw.position.sub(new THREE.Vector3(c.x, b.min.y, c.z));
+    whole.add(raw);
+    whole.userData.size = b.getSize(new THREE.Vector3());
+    return whole;
+  }
+
+  // 細かい版。棚の作品の読み込みとは別に読む。読めなかったときは、次に開いたときに読み直す
+  fine(i) {
+    if (this.fines.has(i)) return this.fines.get(i);
+    const job = this.read(this.list[i].fine, FINE, '5MB').then(async m => {
+      const maps = new Set();
+      m.traverse(o => { for (const s of [].concat(o.material || [])) { s.metalness = Math.min(s.metalness, 0.4); for (const k of MAPS) if (s[k]) maps.add(s[k]); } });   // 映りこむ景色がないので、金属のままだと黒くなる
+      // 画像の準備を1枚ずつ先に済ませ、入れ替わる瞬間に画面が止まらないようにする
+      for (const t of maps) { await t.image?.decode?.().catch(() => {}); this.viewer.renderer.initTexture(t); await new Promise(done => setTimeout(done, 30)); }
+      return m;
+    });
+    this.fines.set(i, job);
+    job.catch(() => this.fines.delete(i));
     return job;
   }
 
@@ -274,20 +298,39 @@ export class Works {
     v.pivot.clear();
     Object.assign(v, { yaw: -0.5, pitch: 0.25, far: 1, spin: !this.calm.matches });
     this.$('wait').textContent = '読み込んでいます';
+    this.$('wait').classList.remove('more');
     this.paint();
     try {
-      const m = await this.model(index);
-      if (this.index !== index) return;
-      const item = m.clone(), size = m.userData.size, s = 1 / size.length();
-      item.scale.setScalar(s);
-      item.position.y = -size.y * s / 2;
-      v.pivot.add(item);
+      const turn = this.opened = {}, m = await this.model(index);
+      if (this.index !== index || this.opened !== turn) return;
+      this.put(m);
       this.$('wait').textContent = '';
       this.play();
+      if (this.list[index].fine) this.refine(index, turn);
     } catch (error) {
       console.warn('works', error);
       if (this.index === index) this.$('wait').textContent = '3Dモデルを読み込めませんでした';
     }
+  }
+
+  put(m) {
+    const item = m.clone(), size = m.userData.size, s = 1 / size.length();
+    item.scale.setScalar(s);
+    item.position.y = -size.y * s / 2;
+    this.viewer.pivot.clear();
+    this.viewer.pivot.add(item);
+  }
+
+  // 軽い版を見せたまま細かい版を読み、読めたら、向きと近さはそのままで入れ替える。読めなければ軽い版のまま
+  async refine(index, turn) {
+    const wait = this.$('wait'), here = () => this.index === index && this.opened === turn;
+    wait.textContent = '細かい形を読み込んでいます';
+    wait.classList.add('more');
+    try {
+      const m = await this.fine(index);
+      if (here()) { this.put(m); if (this.box.open) this.paint(); }
+    } catch (error) { console.warn('works', error); }
+    if (here()) { wait.textContent = ''; wait.classList.remove('more'); }
   }
 
   // さわるまでは、ゆっくり回して見せる

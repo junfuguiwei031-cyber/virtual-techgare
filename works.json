@@ -8,6 +8,16 @@
   "published": "https://junfuguiwei031-cyber.github.io/virtual-techgare-works/",
   "works": [
     {
+      "title": "魔法使いARゲーム",
+      "maker": "",
+      "status": "",
+      "summary": "手の形で魔法を出し、みんなでボスと戦う。",
+      "detail": "岡山大学を舞台にしたARゲーム。手の形で3種類の魔法を出し、バリアやパリィで攻撃を防ぎながら、みんなで協力してボスと戦う。倒れた仲間は、魂を助けて復活させられる。",
+      "model": "works/magic_ar.glb",
+      "fine": "works/magic_ar_fine.glb",
+      "wide": 0.19
+    },
+    {
       "title": "見本のロボット",
       "maker": "（見本）",
       "status": "見本",
