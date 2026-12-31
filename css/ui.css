@@ -1,0 +1,302 @@
+/* 部屋と広場の画面の見た目。題材は部室の備品（布パネルの壁、スチールの棚、室名札、在室の名札）。
+   もとの決まり（どこで何を出すか）は index.html と css/works.css にあり、ここでは見た目と置き場所を上書きする */
+:root{--paper:#f7f9fa;--ink:#16222e;--soft:#4b5a68;--go:#1f4e7c;--go-side:#0f2d4b;--side:#8fa1b1;--pick:#e9b13c;--line:#cfd8df;--well:#e6ecf0;--brown:#4a423d;
+  --panels:linear-gradient(90deg,#1f4e7c 0 22%,#f7f9fa 0 34%,#4a423d 0 48%,#3d6f9f 0 70%,#4a423d 0 78%,#f7f9fa 0 86%,#1f4e7c 0);
+  --l:max(16px,env(safe-area-inset-left));--r:max(16px,env(safe-area-inset-right));--t:max(16px,env(safe-area-inset-top));--b:max(20px,env(safe-area-inset-bottom));
+  --i-wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 13V6.5a1.5 1.5 0 0 1 3 0V11V4.5a1.5 1.5 0 0 1 3 0V11V5.5a1.5 1.5 0 0 1 3 0V14c0 4-2.3 6.5-5.5 6.5-2.6 0-4-1.3-5.2-3.3L4.2 13.8a1.5 1.5 0 0 1 2.5-1.6L8 14'/%3E%3Cpath d='M20 4.5c1 1 1.5 2.2 1.5 3.5M4.5 5.5C3.5 6.3 3 7.3 2.8 8.5'/%3E%3C/svg%3E");--i-jump:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='4.5' r='2'/%3E%3Cpath d='M5 6.5l4 3h6l4-3M9.5 9.5v4.5l-2 3.5M14.5 9.5v4.5l2 3.5M7 21.5h10'/%3E%3C/svg%3E");--i-clap:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.5 20.5 5 14a4 4 0 0 1-.5-4L7 5.5a1.4 1.4 0 0 1 2.6 1L8.8 9.5l3.7-3.7a1.4 1.4 0 0 1 2 2l1.2-.8a1.4 1.4 0 0 1 1.7 2.2l.9-.3a1.4 1.4 0 0 1 1.2 2.4L14 18.5c-1 1-2.3 1.8-3.5 2z'/%3E%3Cpath d='M13 2v1.5M17.5 3.2l-.9 1.3M20.8 6.8l-1.5.6'/%3E%3C/svg%3E");--i-home:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 21h16M6.5 21V4.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1V21M14 12.5v.5'/%3E%3Cpath d='M10.5 8h-1'/%3E%3C/svg%3E");--i-edit:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 11V6.5A2.5 2.5 0 0 1 8.5 4h7A2.5 2.5 0 0 1 18 6.5V11M4 13a2 2 0 0 1 4 0v2h8v-2a2 2 0 0 1 4 0v5H4zM6 18v2.5M18 18v2.5'/%3E%3C/svg%3E");--i-work:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l5 2.8v5.4L12 14l-5-2.8V5.8zM7 5.8l5 2.7 5-2.7M12 8.5V14M5 21v-3.5h14V21M3.5 21h17'/%3E%3C/svg%3E");--i-book:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 6.5C10 5 7 4.5 3.5 4.8V18.5c3.5-.3 6.5.2 8.5 1.7 2-1.5 5-2 8.5-1.7V4.8C17 4.5 14 5 12 6.5zM12 6.5v13.7'/%3E%3C/svg%3E");--i-prev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 5.5 8 12l6.5 6.5'/%3E%3C/svg%3E");--i-talk:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11h-8l-4.5 4V16H4z'/%3E%3Cpath d='M8 10.5h.01M12 10.5h.01M16 10.5h.01'/%3E%3C/svg%3E");--i-log:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14v16H5z'/%3E%3Cpath d='M8.5 8.5h7M8.5 12h7M8.5 15.5h4'/%3E%3C/svg%3E");--i-post:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10z'/%3E%3Cpath d='M8 11h8M12 14.5v2.5'/%3E%3C/svg%3E");--i-play:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 8h9a5 5 0 0 1 4.7 6.7l-.6 1.7a2.2 2.2 0 0 1-3.8.6L15.5 15h-7l-1.3 2a2.2 2.2 0 0 1-3.8-.6l-.6-1.7A5 5 0 0 1 7.5 8z'/%3E%3Cpath d='M8.5 10v3M7 11.5h3M15.5 11.5h.01'/%3E%3C/svg%3E");--i-panel:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h2M4 12h2M4 18h2'/%3E%3Cpath d='M10 6h10M10 12h10M10 18h10'/%3E%3C/svg%3E");--i-next:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 5.5 16 12l-6.5 6.5'/%3E%3C/svg%3E");}
+html,body{background:#2d4a66}
+:focus-visible{outline:3px solid var(--pick);outline-offset:2px;box-shadow:0 0 0 7px var(--ink)!important}
+
+/* 押す物：スチールの札。厚み（--h）の分だけ沈む */
+#enter,#tools button,#acts button,#works-bar button,#works button{--h:4px;border-radius:5px;background:var(--paper);color:var(--ink);font-weight:700;box-shadow:0 var(--h) 0 var(--side),0 calc(var(--h) + 1px) 6px rgba(12,24,36,.35);transition:transform .07s,box-shadow .07s}
+#enter:active,#tools button:active,#acts button:active,#works-bar button:active,#works button:active{transform:translateY(var(--h));box-shadow:0 0 0 var(--side),0 1px 2px rgba(12,24,36,.35)}
+#tools button:hover,#acts button:hover,#works button:hover{background:#fff}
+#enter,#works-bar button{--side:var(--go-side);background:var(--go);color:#fff}
+@media (hover:hover){#enter:hover,#works-bar button:hover{background:#28608f}}
+#acts button::before,#tools button::before,#works-bar button::before,.works-prev::before,.works-next::after{content:"";flex:none;width:22px;height:22px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+kbd{border-radius:3px!important}
+
+/* 入ったときの案内：入口の室名札 */
+#gate{padding:0 24px 24px;border-radius:6px;box-shadow:0 5px 0 var(--side),0 14px 34px rgba(8,18,28,.42);overflow:hidden}
+#gate::before{content:"";display:block;height:12px;margin:0 -24px;background:var(--panels)}
+#gate h1{margin-top:18px;letter-spacing:.02em}
+#gate p{color:var(--soft)}
+#kinds button{background:var(--well);border-radius:5px;transition:background .12s}
+#kinds [aria-checked=true]{background:var(--pick);color:var(--ink)}
+#colors button{border:3px solid var(--paper);border-radius:7px}
+#colors [aria-checked=true]{outline:3px solid var(--ink);outline-offset:-1px}
+#in{display:flex;align-items:stretch;gap:12px;margin-top:20px}
+#in #enter{--h:5px;flex:1;margin:0;min-height:56px;font-size:19px}
+/* 自分の名札。入ると「不在」から「在室」に裏返る（ui.js） */
+.tag{position:relative;flex:none;width:104px;height:56px;perspective:420px;font-weight:700;line-height:1.15}
+.tag i{position:absolute;inset:0;transform-style:preserve-3d;font-style:normal}
+.tag b{position:absolute;inset:0;display:grid;grid-template-columns:12px 1fr;align-items:center;column-gap:8px;border-radius:4px;overflow:hidden;background:var(--paper);box-shadow:inset 0 0 0 2px var(--side);backface-visibility:hidden;font-size:18px;color:#b3261e}
+.tag b::before{content:"";grid-row:1/3;align-self:stretch;background:var(--c)}
+.tag b+b{transform:rotateX(180deg);color:var(--ink)}
+.tag small{align-self:end;font-size:12px;color:var(--soft)}.tag b span{align-self:start}
+#tag-fly{position:fixed;z-index:20;left:0;top:0;pointer-events:none}
+/* 読み込み中：電気の消えた部屋。用意ができたら明かりがつく */
+#veil{position:fixed;inset:0;pointer-events:none;background:linear-gradient(#22384e 0 58%,#1b2c3d 58% 59%,#303a2a 59%);transition:opacity .35s ease-out}
+#veil.lit{opacity:0}
+#veil::before{content:"";position:absolute;left:0;right:0;bottom:41%;height:34%;opacity:.35;background:linear-gradient(90deg,#3d6f9f 0 14%,#cfd8df 0 25%,#4a423d 0 39%,#3d6f9f 0 58%,#4a423d 0 66%,#cfd8df 0 79%,#3d6f9f 0)}
+
+/* 上：左に見方の切り替え、右に「最初の場所へ」 */
+#modes{left:var(--l);top:var(--t);display:grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:6px;box-shadow:0 2px 10px rgba(12,24,36,.3);isolation:isolate}
+#modes::before{content:"";position:absolute;z-index:-1;left:4px;top:4px;bottom:4px;width:calc(50% - 4px);border-radius:4px;background:var(--pick);transition:transform .18s cubic-bezier(.3,.8,.4,1)}
+#modes:has(#mode-tour[aria-pressed=true])::before{transform:translateX(100%)}
+#modes button,#modes [aria-pressed=true]{padding:0 12px;min-height:44px;background:none;color:var(--ink)}
+#people{left:var(--l);top:calc(var(--t) + 58px);padding:2px 11px 2px 10px;border-radius:4px;background:var(--ink);border-left:5px solid #4fb477;font-size:14px}
+#tools{top:var(--t);right:var(--r)}
+#tools button,#tools #edit{display:flex;align-items:center;gap:7px;min-height:48px;padding:0 14px;background:var(--paper);color:var(--ink)}
+#home{--i:var(--i-home)}#edit{--i:var(--i-edit)}
+
+/* 下：身ぶり。横に並べて、部屋を隠さない */
+/* 右下の積み重ね：下から、会話のボタン（高さ --dock は ui.js が測る）、身ぶり、近くの物のボタン */
+body{--y:calc(var(--b) + 4px);--high:74px}.touring{--y:calc(var(--b) + 80px)}.touring.reading{--high:0px}
+#talk-dock{bottom:var(--y)!important}
+#acts{right:var(--r);bottom:calc(var(--y) + var(--dock,0px))!important;display:flex;gap:8px}
+#acts button{display:grid;justify-items:center;align-content:center;gap:1px;width:64px;min-height:54px;padding:4px 0;font-size:12.5px;line-height:1.3}
+#acts button::before{width:26px;height:26px}
+#acts [data-act=w]{--i:var(--i-wave)}#acts [data-act=j]{--i:var(--i-jump)}#acts [data-act=c]{--i:var(--i-clap)}
+#hint-look{border-radius:4px;background:rgba(22,34,46,.86)}
+
+/* 「視点を選ぶ」の一覧 */
+#views{bottom:var(--b);padding:6px;box-shadow:0 4px 0 var(--side),0 5px 12px rgba(12,24,36,.35)}
+#views button{background:none;border-radius:4px;transition:background .12s}
+#views button:hover{background:var(--well)}
+#views [aria-pressed=true],#views [aria-pressed=true]:hover{background:var(--pick);color:var(--ink)}
+
+/* 近づくと出るボタン。下から差し出す */
+#works-bar{gap:10px;padding:0;background:none;animation:hand .22s cubic-bezier(.2,.8,.3,1)}
+#works-bar button{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 18px;font-size:16px}
+#works-bar button{--i:var(--i-work)}#works-bar button:last-child{--i:var(--i-book)}
+#works-bar kbd{margin-left:2px}
+@keyframes hand{from{opacity:0;transform:translateY(22px)}}
+#works-bar,#post-bar,#play-bar{bottom:calc(var(--y) + var(--dock,0px) + var(--high))!important}
+/* 広い画面では、近くの物のボタンはまん中。右下とは重ならないので、低い所に置く */
+@media (min-width:900px) and (hover:hover) and (pointer:fine){#works-bar,#post-bar,#play-bar{bottom:80px!important}.touring #works-bar,.touring #post-bar{bottom:var(--y)!important}}
+
+/* 窓：作品と本 */
+#works,#board{border-radius:6px;box-shadow:0 18px 50px rgba(6,14,22,.5)}
+#works::backdrop,#board::backdrop{background:rgba(14,26,38,.62)}
+#works{opacity:0;transform:translateY(10px);transition:opacity .16s,transform .16s,overlay .16s allow-discrete,display .16s allow-discrete}
+#works[open]{opacity:1;transform:none;transition-duration:.24s;transition-timing-function:cubic-bezier(.2,.8,.3,1);grid-template-rows:12px minmax(0,1fr) auto}
+@starting-style{#works[open]{opacity:0;transform:translateY(26px)}}
+#works::before{content:"";flex:none;min-height:12px;grid-column:1/-1;background:var(--panels)}
+.works-stage{background:radial-gradient(ellipse 46% 9% at 50% 76%,rgba(22,34,46,.2),transparent),linear-gradient(#dfe7ec 0 66%,#c3ced6 66%)}
+.works-text{gap:12px}
+.works-text h2,#works:not(.books) .works-text h2{padding-right:0;font-weight:900}
+.works-tag{background:var(--brown)}
+.works-maker{margin-top:-8px!important}
+.works-link{background:var(--go);border-radius:5px;box-shadow:0 4px 0 var(--go-side)}
+.works-link[data-off]{background:var(--well);box-shadow:none}
+/* 下の帯：左に前後の作品、右下に「閉じる」 */
+.works-foot{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:12px 16px 18px;border-top:1px solid var(--line);background:var(--paper)}
+.works-row{width:auto;margin:0;padding:0;justify-content:flex-start}
+.works-count{min-width:3.2em;text-align:center;color:var(--ink);font-weight:700}
+#works .works-row button{display:flex;align-items:center;gap:4px;padding:0 12px 0 8px}#works .works-row .works-next{padding:0 8px 0 12px}
+.works-prev::before{--i:var(--i-prev)}.works-next::after{--i:var(--i-next)}
+#works .works-close,#works:not(.books) .works-close{position:static;margin-left:auto;padding:0 20px;background:var(--paper)}
+
+@media (max-width:640px){
+  .inside #tools{top:var(--t);max-width:calc(100% - var(--l) - var(--r) - 188px)}
+  #modes button{padding:0 8px;font-size:14px}
+  /* 右上は小さな絵のボタンにして、1段に収める */
+  #tools button,#tools #edit{display:grid;justify-items:center;align-content:center;gap:0;min-width:58px;min-height:52px;padding:3px 5px;font-size:11px;line-height:1.25}
+  #works .works-text{padding:16px 18px}
+  #works[open]{grid-template-rows:12px auto auto auto}
+  .works-foot{position:sticky;bottom:0}
+}
+@media (max-width:640px){#colors{grid-template-columns:repeat(4,1fr)}#colors button{min-height:46px}}
+@media (max-width:640px) and (max-height:700px){#look{margin-top:10px}#in{margin-top:12px!important}}
+@media (max-width:400px){#gate{padding:0 18px 20px}#gate::before{margin:0 -18px}#gate h1{margin-top:14px}#in{margin-top:16px;gap:10px}.tag{width:92px}}
+/* 指で歩くとき：左下に丸、右下に身ぶり、その上に近くの物のボタン */
+@media (any-pointer:coarse){
+  #stick{left:var(--l);bottom:var(--b);width:128px;height:128px;background:radial-gradient(circle,rgba(22,34,46,.5) 0 62%,rgba(22,34,46,.28) 63%);border:3px solid var(--paper);box-shadow:0 0 0 1px rgba(22,34,46,.35)}
+  #stick i{width:56px;height:56px;box-shadow:0 4px 0 var(--side),0 5px 10px rgba(12,24,36,.4)}
+  #acts{gap:6px}#acts button{width:56px}
+  :root body.inside:not(.touring):has(:is(#works-bar,#post-bar,#play-bar):not([hidden])) #acts{visibility:visible}
+  body:not(.touring) #works-bar{align-items:stretch;gap:8px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:.01s!important}
+  #works-bar{animation-name:show}#works{transform:none!important}
+  @keyframes show{from{opacity:0}}
+}
+/* 用意ができるまで、名札も出さない */
+#in:has(#enter[hidden]){display:none}
+/* 横向きのスマホ：上下の余白をつめる */
+@media (orientation:landscape) and (max-height:500px) and (any-pointer:coarse){
+  :root{--t:max(10px,env(safe-area-inset-top));--b:max(12px,env(safe-area-inset-bottom))}
+  #gate{padding:0 18px}#gate::before{position:sticky;top:0;z-index:1;margin:0 -18px}#gate h1{margin-top:10px}
+  #in{position:sticky;bottom:0;margin:8px -18px 0;padding:6px 18px 12px;background:var(--paper)}
+  #in #enter{position:static;--h:4px;min-height:46px}.tag{height:46px}.tag b{font-size:15px}.tag small{font-size:11px}
+  #stick{width:116px;height:116px}
+  body:not(.touring) #works-bar{padding:0;gap:8px}
+  /* 低い画面では、身ぶりを会話のボタンの左に並べる */
+  .touring{--y:calc(var(--b) + 70px)}
+  :root #acts{right:calc(var(--r) + var(--dock-w,0px));bottom:var(--y)!important}
+  #works-bar,#post-bar,#play-bar{bottom:calc(var(--y) + max(64px,var(--dock,0px)))!important}
+  .touring #works-bar,.touring #post-bar{padding:0!important;right:calc(var(--r) + var(--dock-w,0px))!important;bottom:var(--y)!important}
+  .works-foot{padding:8px 14px 12px}
+}
+
+/* ここから下は、js が実行中に足す見た目（talk.js、post.js、arcade-play.js、admin.js）より強くするため、:root を付ける */
+/* 近づくと出るボタンと、右下の会話のボタン */
+:root :is(#post-bar,#play-bar){padding:0;background:none;animation:hand .22s cubic-bezier(.2,.8,.3,1)}
+:root :is(#post-bar,#play-bar,#talk-dock,#post,#play-ask,#board,#admin,#talk-form,#talk-list,#play-top,#play-note,#place,#panel) button{--h:4px;border-radius:5px;background:var(--paper);color:var(--ink);font-weight:700;box-shadow:0 var(--h) 0 var(--side),0 calc(var(--h) + 1px) 6px rgba(12,24,36,.3);transition:transform .07s,box-shadow .07s}
+:root :is(#post-bar,#play-bar,#talk-dock,#post,#play-ask,#board,#admin,#talk-form,#talk-list,#play-top,#play-note,#place,#panel) button:active{transform:translateY(var(--h));box-shadow:0 0 0 var(--side),0 1px 2px rgba(12,24,36,.3)}
+:root :is(#post-bar button,#play-bar button,#talk-dock #talk-open,#post .post-send,#play-ask .play-go,#talk-form .talk-send,#admin .adm-main,#panel #save,#place #place-grab){--side:var(--go-side);background:var(--go);color:#fff}
+@media (hover:hover){:root :is(#post-bar button,#play-bar button,#talk-dock #talk-open,#post .post-send,#play-ask .play-go,#talk-form .talk-send,#admin .adm-main,#panel #save,#place #place-grab):hover{background:#28608f}}
+:root :is(#post,#talk-form,#admin) button:disabled,:root :is(#place,#panel) [aria-disabled=true]{--h:0px;opacity:.5}
+:root :is(#post-bar,#play-bar) button{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 18px;font-size:16px}
+:root :is(#post-bar,#play-bar) kbd{margin-left:2px}
+#post-bar{--i:var(--i-post)}#play-bar{--i:var(--i-play)}#talk-open{--i:var(--i-talk)}#talk-list-btn{--i:var(--i-log)}#admin-open{--i:var(--i-panel)}
+:is(#post-bar button,#play-bar button,#talk-open,#talk-list-btn)::before{content:"";flex:none;width:22px;height:22px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+:root #talk-dock{right:var(--r);display:grid;grid-template-columns:auto auto;justify-content:end;align-items:end;gap:8px;max-width:none}
+:root #talk-dock button{display:flex;align-items:center;gap:7px;min-height:48px;padding:0 13px;font-size:15px}
+:root #talk-dock #talk-list-btn{grid-column:2}
+:root #talk-dock [aria-expanded=true]{background:var(--pick)}
+:root #talk-status{grid-column:1/-1;justify-self:end;max-width:200px;padding:4px 11px;border-radius:4px;background:rgba(22,34,46,.88);color:#fff;font-size:13.5px}
+:root .talk-badge{border-radius:4px;background:var(--pick);color:var(--ink);font-weight:700}
+#talk-bubble{border-radius:6px}
+:root :is(#talk-toast,#post-said){border-radius:5px;box-shadow:0 4px 14px rgba(12,24,36,.4)}
+body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
+
+/* 窓：どれも室名札の形（上に布パネルの帯）。「閉じる」は右下 */
+:root :is(#post,#play-ask,#board,#admin,#talk-form,#talk-list,#join){border-radius:6px;background:var(--panels) 0 0/100% 12px no-repeat,var(--paper)}
+:root :is(#post,#play-ask,#board,#admin){box-shadow:0 18px 50px rgba(6,14,22,.5);opacity:0;transform:translateY(10px);transition:opacity .16s,transform .16s,overlay .16s allow-discrete,display .16s allow-discrete}
+:root :is(#post,#play-ask,#board,#admin)[open]{opacity:1;transform:none;transition-duration:.24s;transition-timing-function:cubic-bezier(.2,.8,.3,1)}
+@starting-style{:root :is(#post,#play-ask,#board,#admin)[open]{opacity:0;transform:translateY(26px)}}
+:root :is(#post,#play-ask,#admin)::backdrop{background:rgba(14,26,38,.62)}
+:root :is(#talk-form,#talk-list){box-shadow:0 10px 30px rgba(6,14,22,.45)}
+:root :is(#talk-form,#talk-list):not([hidden]){animation:drop .2s cubic-bezier(.2,.8,.3,1)}
+@keyframes drop{from{opacity:0;transform:translateY(-14px)}}
+/* × の印は、「閉じる」の文字にする（読み上げの言葉は前のまま） */
+:root :is(.post-x,.talk-x,.adm-x){font-size:0!important}
+:root :is(.post-x,.talk-x,.adm-x)::after{content:"閉じる";font-size:15px;line-height:1.4}
+:root :is(.post-x,.talk-x,.adm-x,#board .board-close){width:auto!important;padding:0 20px!important}
+:root :is(#post textarea,#post input,#talk-form input,#admin input:not([type=radio]):not([type=checkbox]),#admin textarea,#admin select){border:2px solid var(--side);border-radius:5px;background:#fff;color:var(--ink)}
+
+/* 掲示板とカレンダーの記事 */
+:root #board{padding:34px 26px 22px}
+:root #board[open]{display:flex;flex-direction:column}
+:root #board .board-tag{border-radius:4px;background:var(--ink)}
+:root #board h2{font-weight:900}
+:root #board .board-close{position:sticky;top:auto;right:auto;bottom:4px;order:9;align-self:flex-end;margin:22px 0 4px;font-size:15px;line-height:1.4}
+:root #board :is(.board-tag,h2,.board-date,.board-body){padding-right:0}
+:root #board .board-tag{padding-right:12px}
+
+/* 提案ポスト：下の列に、あと何字・送る・閉じる */
+:root #post{padding:32px 22px 22px}
+:root #post[open]{display:grid}
+:root #post>*{grid-area:1/1}
+:root #post form{display:flex;flex-direction:column}
+:root #post h2{padding-right:0;font-weight:900}
+:root #post .post-who{border-radius:4px;background:var(--well)}
+:root #post textarea{flex:none}
+:root #post .post-row{order:9;gap:10px;margin-top:14px;padding-right:96px}
+:root #post .post-x{position:static;align-self:end;justify-self:end;min-height:48px}
+
+/* 会話の入力欄と一覧 */
+:root #talk-form{top:calc(var(--t) + 62px);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:24px 14px 16px}
+:root #talk-form[hidden]{display:none}
+:root #talk-form header{display:contents}
+:root #talk-form .talk-note{grid-column:1/-1;color:var(--go);font-size:14px}
+:root #talk-form .talk-name{grid-column:1/-1;gap:16px;margin:0}
+:root #talk-form .talk-row{grid-column:1/-1;gap:10px}
+:root #talk-form .talk-send{padding:0 22px}
+:root #talk-form .talk-fine{grid-column:1;order:5;margin:0}
+:root #talk-form .talk-x{grid-column:2;order:6;margin-top:4px}
+:root #talk-form :is(.talk-wait,.talk-echo){grid-column:1/-1;order:4;margin:0}
+:root #talk-list{top:calc(var(--t) + 62px);right:var(--r);bottom:calc(var(--y) + var(--dock,0px) + 4px);padding-top:12px}
+:root #talk-list header{display:contents}
+:root #talk-list h2{padding:10px 14px 2px;font-weight:900}
+:root #talk-list .talk-note{color:var(--go)}
+:root #talk-list .talk-x{order:9;align-self:flex-end;margin:10px 12px 14px}
+:root .talk-items{min-height:0;border-top-color:var(--line)}
+:root .talk-items li{border-radius:4px;background:var(--well)}
+:root .talk-items li.ai{background:#dbe7f1}:root .talk-items li.note{background:none}
+
+/* 広場：始める前の確認と、ゲームの上の帯 */
+:root #play-ask{padding:34px 24px 26px}
+:root #play-ask h2{font-weight:900}
+:root #play-ask .play-row{gap:12px}
+:root #play-ask .play-go{--h:5px}
+:root #play{background:var(--ink)}
+:root #play-top{gap:14px;padding-top:max(6px,env(safe-area-inset-top));padding-bottom:10px;border-bottom:4px solid var(--go)}
+:root #play-note{background:var(--ink)}
+
+/* 模様替え */
+:root #place kbd{background:var(--well)}:root #place #place-grab kbd{background:rgba(255,255,255,.22)}
+:root :is(#place-esc,#place-name){background:rgba(22,34,46,.88)}:root #place-name.warn{background:#b3261e}
+:root :is(#place-aim,#board-aim,#works-aim).on{background:rgba(233,177,60,.35);border-color:var(--pick)}
+:root #panel{background:var(--panels) 0 0/100% 12px no-repeat,var(--paper);box-shadow:-4px 0 18px rgba(12,24,36,.3)}
+:root #panel header{padding-top:max(24px,env(safe-area-inset-top));padding-bottom:16px;border-bottom-color:var(--line)}
+:root #panel h2{font-weight:900}
+:root #panel .row{gap:10px;margin-top:12px}
+:root #note{color:var(--go);font-weight:700}
+:root #selected{border:2px solid var(--pick);border-radius:5px;box-shadow:0 4px 12px rgba(12,24,36,.18)}
+:root #panel details{border-top-color:var(--line)}
+:root #panel .item{--h:0px;border-radius:4px;background:none;box-shadow:none;font-weight:500}
+:root #panel .item:hover,:root #panel .item:active{background:var(--well)}
+:root #panel .bulk{gap:10px;padding:6px 0 18px}
+:root #panel #zoom{gap:10px}
+
+/* 操作盤（管理する人だけ）。色とボタンだけをそろえる */
+:root #tools #admin-open{background:var(--paper);color:var(--ink)}
+:root #admin-open .adm-dot{margin:0;border-radius:4px;background:var(--pick);color:var(--ink)}
+:root #admin[open]{grid-template:auto minmax(0,1fr) auto/190px minmax(0,1fr)}
+:root #admin header{display:contents}
+:root #admin h2{grid-column:1/-1;padding:24px 20px 12px;border-bottom:1px solid var(--line);font-weight:900}
+:root #admin .adm-x{grid-area:3/1/4/3;justify-self:end;margin:10px 16px 16px}
+:root #admin nav{gap:6px;border-color:var(--line);background:var(--well)}
+:root #admin nav button{--h:0px;background:none;box-shadow:none}
+:root #admin nav [aria-selected=true]{background:var(--pick);color:var(--ink)}
+:root #admin nav small{border-radius:4px;background:var(--go)}
+:root #admin main{border-bottom:1px solid var(--line)}
+:root #admin :is(.adm-row,.adm-list,.adm-undo) button{border:0}
+:root #admin .adm-row{gap:12px}
+:root #admin .arm{--side:#6b140f;background:#b3261e;color:#fff}
+:root #admin .adm-choice label{border-color:var(--side)}
+:root #admin .adm-choice label:has(:checked){border-color:var(--ink);background:#fbf0d5}
+:root .adm-list li{border-radius:4px;background:var(--well)}:root .adm-list li.new{background:#fbf0d5}:root .adm-list li.ai{background:#dbe7f1}:root .adm-list li.hide{background:none}
+
+/* 大スクリーンの、参加のしかたの札 */
+.screen #join{padding-top:12px}
+
+@media (max-width:640px){
+  :root #talk-form{top:calc(var(--t) + 92px)}
+  :root body.inside :is(#post-said,#talk-toast){top:calc(var(--t) + 92px)}:root :is(#post-said,#talk-toast){font-size:14px;text-wrap:balance}
+  /* 管理する人は上のボタンが3つになり縦に並ぶので、会話の窓を開いているあいだは隠す */
+  body:is(.talk-typing,:has(#talk-list:not([hidden]))):has(#admin-open:not([hidden])):has(#edit:not([hidden])) #tools{visibility:hidden}
+  :root #talk-dock{gap:8px 6px}:root #talk-dock button{padding:0 11px}:root #talk-dock #talk-list-btn{justify-content:center}:root #talk-dock #talk-list-btn::before{display:none}
+  :root #talk-list{top:calc(var(--t) + 92px);bottom:calc(var(--b) + 140px)}
+  .touring #talk-list{bottom:calc(var(--y) + var(--dock,0px) + 4px)!important}
+  :root #admin[open]{grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr)}
+  :root #admin h2{padding:22px 16px 8px}
+  :root #admin .adm-x{grid-area:4/1;margin:8px 14px max(14px,env(safe-area-inset-bottom))}
+  :root #admin{border-radius:0}
+}
+@media (max-height:560px){:root .talk-typing #acts{visibility:hidden!important}}
+@media (orientation:landscape) and (max-height:500px) and (any-pointer:coarse){
+  :root #talk-status{width:0;min-width:100%;max-width:none;font-size:12px;line-height:1.35}
+  :root #talk-dock:has(#talk-open[hidden]) #talk-status{width:auto;min-width:0;max-width:220px}
+  :root #talk-form{top:max(6px,env(safe-area-inset-top));grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px;padding:18px 12px 10px}
+  :root #talk-form .talk-name{grid-area:1/1}:root #talk-form .talk-note{grid-area:1/2/2/4;font-size:12px}
+  :root #talk-form .talk-row{grid-area:2/1/3/4}
+  :root #talk-form .talk-fine{grid-column:1/3;grid-row:auto}:root #talk-form .talk-x{grid-column:3;grid-row:auto;margin-top:2px}
+  .talk-typing :is(#modes,#people,#tools){visibility:hidden!important}
+  :root #play-ask{padding:24px 20px 16px}:root #play-ask ul{margin-top:6px;font-size:15px;line-height:1.6}:root #play-ask .play-row{margin-top:12px}
+  :root #talk-list{top:8px;bottom:8px}
+  :root #talk-list h2{padding:6px 12px 0}:root #talk-list .talk-x{margin:6px 10px 10px}
+  :root #post{padding:20px 16px 14px}:root #post .post-row{margin-top:8px}:root #post .post-x{min-height:44px}
+  :root #board{padding:26px 18px 16px}:root #board .board-close{margin-top:12px}
+  :root #admin[open]{grid-template:auto minmax(0,1fr) auto/176px minmax(0,1fr)}
+  :root #admin h2{padding:16px 14px 4px}:root #admin .adm-x{grid-area:3/1/4/3;margin:6px 14px 10px}
+  :root #panel header{padding-top:20px}
+}
+@media (prefers-reduced-motion:reduce){
+  :root :is(#post-bar,#play-bar),:root :is(#talk-form,#talk-list):not([hidden]){animation-name:show}
+  :root :is(#post,#play-ask,#board,#admin){transform:none!important}
+}

@@ -18,8 +18,9 @@ const PAGE = `
 <div class="works-zoom"><button type="button" data-zoom="0.8" aria-label="近づける">＋</button><button type="button" data-zoom="1.25" aria-label="遠ざける">−</button></div></div>
 <div class="works-text"><p class="works-tag"></p><h2 id="works-title"></h2><p class="works-maker"></p><p class="works-summary"></p><p class="works-detail"></p>
 <a class="works-link" target="_blank" rel="noopener noreferrer"></a>
-<div class="works-row"><button type="button" class="works-prev">前の作品</button><span class="works-count"></span><button type="button" class="works-next">次の作品</button></div></div>
-<button type="button" class="works-close">とじる</button>`;
+</div>
+<div class="works-foot"><div class="works-row"><button type="button" class="works-prev" aria-label="前の作品">前</button><span class="works-count"></span><button type="button" class="works-next" aria-label="次の作品">次</button></div>
+<button type="button" class="works-close">閉じる</button></div>`;
 
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 function readLink(v) {

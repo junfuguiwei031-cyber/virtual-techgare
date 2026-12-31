@@ -294,7 +294,7 @@ const slab = (w, d, h, r) => {          // 角の丸い薄い板。上の面が 
 };
 const plain = color => new THREE.MeshBasicMaterial({ color });
 
-const PAGE = '<p class="board-tag"></p><h2 id="board-title"></h2><p class="board-date"></p><p class="board-body"></p><button type="button" class="board-close" aria-label="とじる">×</button>';
+const PAGE = '<p class="board-tag"></p><h2 id="board-title"></h2><p class="board-date"></p><p class="board-body"></p><button type="button" class="board-close">閉じる</button>';
 
 export class Hologram {
   constructor({ world, table, items, canvas, camera, furniture, calm, ready, locked, pause, redraw, say }) {

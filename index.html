@@ -178,10 +178,12 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
 </style>
 <link rel="stylesheet" href="css/works.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
+<link rel="stylesheet" href="css/ui.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="テクガレの室内。WASDキーで歩き、左右の矢印キーで向きを変えられます"></canvas>
 <canvas id="ghost" aria-hidden="true"></canvas>
+<div id="veil" aria-hidden="true"></div>
 <div id="warp" hidden aria-hidden="true"></div>
 <p id="info-text" aria-live="polite"></p>
 <main id="gate">
@@ -195,7 +197,10 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
     <div id="kinds" role="radiogroup" aria-label="アバターの種類"></div>
     <div id="colors" role="radiogroup" aria-label="アバターの色"></div>
   </div>
-  <button id="enter" type="button" hidden>中に入る</button>
+  <div id="in">
+    <div id="my-tag" class="tag" aria-hidden="true"><i><b><small></small><span>不在</span></b><b><small></small><span>在室</span></b></i></div>
+    <button id="enter" type="button" hidden>中に入る</button>
+  </div>
 </main>
 <p id="people" hidden></p>
 <div id="acts" role="group" aria-label="身ぶり"><button type="button" data-act="w">手をふる</button><button type="button" data-act="j">ジャンプ</button><button type="button" data-act="c">はくしゅ</button></div>
@@ -237,6 +242,7 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
 <script type="importmap">
 {"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/"}}
 </script>
+<script type="module" src="js/ui.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
