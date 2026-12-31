@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadModel, buildGrid } from './room.js';
 import { Details } from './details.js';
 import { PLAZA } from './online.js';
+import { ArcadePlay, playUrl } from './arcade-play.js';
 
 // ゲートの先の空間（ネオンのゲームセンター街の広場）。部屋のデータのあとに、main.js が読み込む
 const CENTER = PLAZA;
@@ -23,6 +24,7 @@ const GATE_TIME = 1.2;         // 開ききるまでの秒数
 const GATE_SHUT = 2.4;         // 閉じるときの速さ（開くときの何倍か）
 const GATE_CALM = 0.2;         // 動きを減らす設定のときの、短いフェードの秒数
 const ROOM_GATE = { z: -0.025, depth: 0.96, x: 0.09 };   // 部屋のゲートの裏の位置、奥行き、通れる所の中心（m）
+const PLAY_NEAR = 2.6, PLAY_FACE = 0.7;   // 遊べるゲートの「遊ぶ」ボタンを出す距離（m）と、正面を向いている度合い
 const CARD_CLEAR = 1.2;        // 入れるゲートの正面でこの距離（m）以内は説明カードを消す
 
 const fitText = (g, text, size, max, weight = 900) => {
@@ -758,14 +760,39 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
     return anchor;
   };
 
+  // 通れるゲートの当たり判定（左右の柱＋奥）。戻るゲートと、遊べるゲートに使う
+  const addOpenSolids = (x, z, yaw) => {
+    const open = new THREE.Group();
+    open.position.set(x, 0, z);
+    open.rotation.y = yaw;
+    const addPart = (w, d, lx, lz) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.8, d), solidMat);
+      m.position.set(lx, 0.9, lz);
+      open.add(m);
+    };
+    addPart(0.43, 0.61, -0.815, 0.305); // 左の柱 x -1.03〜-0.60, z 0〜0.61
+    addPart(0.43, 0.61, 0.815, 0.305);  // 右の柱 x 0.60〜1.03, z 0〜0.61
+    addPart(1.20, 0.20, 0, 0.10);       // 奥 x -0.60〜0.60, z 0〜0.20
+    solids.add(open);
+  };
+  const playGates = [];                 // 遊べるゲート { gate, title, url, notes }
+
   for (const g of data.gates || []) {
     const rad = THREE.MathUtils.degToRad(g.angle);
     const gx = CENTER.x + Math.sin(rad) * GATE_R;
     const gz = CENTER.z - Math.cos(rad) * GATE_R;
     const gyaw = -rad;
-    makeGateAnchor(g, gx, gz, gyaw, { active: !!g.active, soonPlaque: !g.active });
+    const gate = makeGateAnchor(g, gx, gz, gyaw, { active: !!g.active, soonPlaque: !g.active });
 
-    // ゲーム用ゲートは全体を通れなくする
+    // 遊ぶページの住所（play）があるゲートは、中に入れる
+    const url = g.active ? playUrl(g.play) : null;
+    if (url) {
+      playGates.push({ gate, title: g.label, url, notes: Array.isArray(g.playNotes) ? g.playNotes : [] });
+      addOpenSolids(gx, gz, gyaw);
+      continue;
+    }
+
+    // ほかのゲーム用ゲートは全体を通れなくする
     const block = new THREE.Mesh(new THREE.BoxGeometry(2.06, 1.8, 0.61), solidMat);
     block.position.set(gx + Math.sin(gyaw) * 0.305, 0.9, gz + Math.cos(gyaw) * 0.305);
     block.rotation.y = gyaw;
@@ -783,19 +810,7 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
   };
   const returnGate = makeGateAnchor(retCfg, CENTER.x, CENTER.z + GATE_R, Math.PI, { active: true, soonPlaque: false });
 
-  // 戻るゲートだけ、手順1と同じ通れる開口部にする（左右の柱＋奥）
-  const retSolids = new THREE.Group();
-  retSolids.position.set(CENTER.x, 0, CENTER.z + GATE_R);
-  retSolids.rotation.y = Math.PI;
-  const addRetPart = (w, d, lx, lz) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.8, d), solidMat);
-    m.position.set(lx, 0.9, lz);
-    retSolids.add(m);
-  };
-  addRetPart(0.43, 0.61, -0.815, 0.305); // 左の柱 x -1.03〜-0.60, z 0〜0.61
-  addRetPart(0.43, 0.61, 0.815, 0.305);  // 右の柱 x 0.60〜1.03, z 0〜0.61
-  addRetPart(1.20, 0.20, 0, 0.10);       // 奥 x -0.60〜0.60, z 0〜0.20
-  solids.add(retSolids);
+  addOpenSolids(CENTER.x, CENTER.z + GATE_R, Math.PI);
 
   world.add(group);
 
@@ -810,7 +825,7 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
   // 広場用の説明カード
   const details = new Details({ world, furniture: gateMap, info: plazaInfo, camera, calm, say });
 
-  return { group, plazaRoom, plazaGrid, returnGate, gateMap, details };
+  return { group, plazaRoom, plazaGrid, returnGate, playGates, gateMap, details };
 }
 
 // ゲートのローカル座標（x, z）を得る。zOffset は看板メッシュの原点からゲート背面までの差
@@ -1055,6 +1070,34 @@ export class Arcade {
       say: ctx.say
     });
     Object.assign(this, built);
+    if (this.playGates.length) this.play = new ArcadePlay({ controls: ctx.controls, onLeave: (game, played) => this.leavePlay(game, played) });
+  }
+
+  // ゲームで遊んでいるあいだ true。部屋は描かない（main.js）
+  get playing() { return !!this.play?.playing; }
+
+  // 確認でやめたとき、ゲームから戻ったとき。ゲートの中にいるか、遊んだあとなら、ゲートの前に外向きで立つ
+  leavePlay({ gate: at }, played) {
+    const { walker, wake } = this.ctx;
+    if (played || inGateTrigger(at, walker)) {
+      const yaw = at.rotation.y;
+      walker.place({ x: at.position.x + Math.sin(yaw) * 1.9, z: at.position.z + Math.cos(yaw) * 1.9, yaw: Math.atan2(-Math.sin(yaw), -Math.cos(yaw)), pitch: -0.04 });
+    }
+    this.cooldown = 0.5;
+    wake();
+  }
+
+  // 近くにある、遊べるゲート。「遊ぶ」のボタンを出し、中に入ったら確認の画面を出す
+  stepPlay(eye, ready) {
+    if (!this.play || this.play.busy) return;
+    let offer = null;
+    if (ready) for (const game of this.playGates) {
+      const { gate } = game, p = toGateLocal(gate, eye.x, eye.z), d = Math.hypot(p.x, p.z), turn = eye.yaw - gate.rotation.y;
+      if (p.z <= 0 || d > PLAY_NEAR) continue;
+      if (this.cooldown <= 0 && inGateTrigger(gate, eye)) { this.play.ask(game); return; }
+      if ((Math.sin(turn) * p.x + Math.cos(turn) * p.z) / d > PLAY_FACE) offer = game;
+    }
+    this.play.near(offer);
   }
 
   block(grid) { return blockRoomGate(grid, this.sign); }
@@ -1068,6 +1111,11 @@ export class Arcade {
       yaw: backYaw,
       pitch: -0.04
     };
+  }
+
+  // 広場で、正面1.2m以内にいる、入れるゲート（なければ null）。入口をふさがないよう、説明カードを消す
+  clearGate(pos) {
+    return [this.returnGate, ...this.playGates.map(p => p.gate)].find(gate => inGateClearZone(gate, pos)) || null;
   }
 
   // 入れるゲートの正面1.2m以内か（部屋のゲートまたは広場の戻るゲート）
@@ -1181,6 +1229,8 @@ export class Arcade {
         busy = true;
       }
     }
+
+    this.stepPlay(eye, this.inPlaza && canWalk && !this.warping);
 
     // 3. 渦テクスチャの回転（prefers-reduced-motion では回さない）
     let wait = 0;

@@ -103,7 +103,7 @@ async function start(kept = {}) {
   };
   const still = new THREE.Vector3();
   const tick = now => {
-    if (editor.top) { running = false; return; }
+    if (editor.top || arcade?.playing) { running = false; return; }
     const dt = Math.min(tour.active ? 0.05 : 0.1, (now - last) / 1000);
     last = now;
     clock += dt;
@@ -116,7 +116,7 @@ async function start(kept = {}) {
       busy = walker.step(dt, input) || controls.active;
       if (editor.active) hand.step();             // 歩く視点の模様替え。説明カードは出さない
       else if (arcade?.inPlaza) {
-        arcade.details.near(walker, arcade.nearEntrance(walker) ? arcade.returnGate : null);
+        arcade.details.near(walker, arcade.clearGate(walker));
       } else {
         details.near(walker, arcade?.nearEntrance(walker) ? arcade.sign : null);
       }
@@ -158,7 +158,7 @@ async function start(kept = {}) {
     }
   };
   const wake = () => {
-    if (running) return;
+    if (running || arcade?.playing) return;   // ゲームで遊んでいるあいだは、部屋を描かない
     clearTimeout(later);
     running = true;
     last = performance.now();

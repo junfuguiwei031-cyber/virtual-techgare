@@ -54,17 +54,27 @@
       ]
     },
     {
-      "id": "gate_soon_r1",
-      "object": "arcade_soon_r1",
-      "label": "準備中",
-      "signText": "準備中",
+      "id": "gate_magic",
+      "object": "arcade_magic",
+      "label": "魔法バトル",
+      "signText": "魔法バトル",
       "angle": 30,
-      "active": false,
-      "color": "#58c4dd",
+      "active": true,
+      "color": "#ff9a3c",
+      "play": "https://junfuguiwei031-cyber.github.io/digital-okadai-webar/game/",
+      "playNotes": [
+        "カメラに手を映して遊びます。映像は端末の外に出ません。",
+        "ゲームで入れた名前と部屋の番号は、中継のサーバーに置かれます。本名は入れないでください。",
+        "名前は「おしまい」まで進むと消えます。途中でもどると残ります。"
+      ],
       "cards": [
         {
-          "title": "準備中",
-          "body": "ここに入るゲームは、まだ決まっていません。"
+          "title": "魔法バトル",
+          "body": "手の形で魔法を出して、みんなでボスを倒すゲームです。"
+        },
+        {
+          "title": "遊び方",
+          "body": "ゲートに入ると、始める前の確認が出ます。カメラを使います。"
         }
       ]
     },
