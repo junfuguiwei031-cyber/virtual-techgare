@@ -300,3 +300,10 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
   :root :is(#post-bar,#play-bar),:root :is(#talk-form,#talk-list):not([hidden]){animation-name:show}
   :root :is(#post,#play-ask,#board,#admin){transform:none!important}
 }
+
+/* 丸い操作部：輪の外まで押し出すと走る */
+#stick{transition:border-color .1s,box-shadow .1s}
+#stick.run{border-color:var(--pick);box-shadow:0 0 0 3px var(--pick),0 0 0 4px rgba(22,34,46,.5)}
+#stick.run i{background:var(--pick)}
+#stick.teach::after{content:"輪の外まで押すと走る";position:absolute;left:0;bottom:calc(100% + 12px);padding:5px 9px;border-radius:4px;background:rgba(22,34,46,.85);color:var(--paper);font-size:13px;font-weight:700;line-height:1.3;white-space:nowrap;pointer-events:none}
+.editing #stick.teach::after{display:none}

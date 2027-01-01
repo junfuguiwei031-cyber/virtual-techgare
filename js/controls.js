@@ -5,6 +5,8 @@ const KEYS = {
   KeyQ: 'turnLeft', KeyE: 'turnRight', ShiftLeft: 'run', ShiftRight: 'run'
 };
 const STICK_RANGE = 46;
+const RUN_KNOB = 62;           // 走っているとき、丸が出ていく所
+const RUN_KEY = 'techgare-ran';
 const MOUSE = 0.0022;          // マウスで見回す速さ。大きくすると速い
 
 export class Controls {
@@ -13,11 +15,24 @@ export class Controls {
     this.surface = surface;
     this.enabled = true;
     this.held = new Set();
-    this.stick = { x: 0, y: 0, id: null };
+    this.stick = { x: 0, y: 0, id: null, run: false };
     this.lookId = null;
     this.turnX = 0;
     this.turnY = 0;
     const knob = stick.firstElementChild;
+    // 走り方の案内は、この端末で一度走るまで出す
+    let ran = false;
+    try { ran = !!localStorage.getItem(RUN_KEY); } catch { /* 覚えられない環境では、開くたびに出す */ }
+    stick.classList.toggle('teach', !ran);
+    const setRun = on => {
+      if (this.stick.run === on) return;
+      this.stick.run = on;
+      stick.classList.toggle('run', on);
+      if (!on || ran) return;
+      ran = true;
+      stick.classList.remove('teach');
+      try { localStorage.setItem(RUN_KEY, '1'); } catch { /* 覚えられなくても走れる */ }
+    };
 
     addEventListener('keydown', e => {
       if (!this.enabled || !KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -32,9 +47,12 @@ export class Controls {
     const moveStick = e => {
       const box = stick.getBoundingClientRect();
       let x = e.clientX - box.left - box.width / 2, y = e.clientY - box.top - box.height / 2;
-      const over = Math.max(1, Math.hypot(x, y) / STICK_RANGE);
+      // 指が輪の外まで出たら走る。境目で歩きと走りが何度も入れかわらないよう、戻すときは少し内側まで
+      const far = Math.hypot(x, y), edge = box.width / 2;
+      setRun(far > (this.stick.run ? edge - 10 : edge + 4));
+      const over = Math.max(1, far / STICK_RANGE), out = this.stick.run ? RUN_KNOB / STICK_RANGE : 1;
       x /= over; y /= over;
-      knob.style.transform = `translate(${x}px, ${y}px)`;
+      knob.style.transform = `translate(${x * out}px, ${y * out}px)`;
       this.stick.x = x / STICK_RANGE;
       this.stick.y = y / STICK_RANGE;
       wake();
@@ -47,6 +65,7 @@ export class Controls {
     });
     stick.addEventListener('pointermove', e => { if (e.pointerId === this.stick.id) moveStick(e); });
     this.dropStick = () => {
+      setRun(false);
       Object.assign(this.stick, { x: 0, y: 0, id: null });
       knob.style.transform = '';
     };
@@ -110,7 +129,7 @@ export class Controls {
     return {
       forward: on('up') - on('down') - this.stick.y,
       right: on('right') - on('left') + this.stick.x,
-      run: this.held.has('run'),
+      run: this.held.has('run') || this.stick.run,
       turnX, turnY
     };
   }
