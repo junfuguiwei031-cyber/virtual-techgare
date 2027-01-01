@@ -17,6 +17,8 @@ import { loadPass, door, send } from './pass.js';
 import { Post } from './post.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
 import { sound } from './sound.js';
+import { Jukebox, readSongs } from './jukebox.js';
+import { JukeMusic } from './jukebox-music.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view'), page = document.body.classList;
@@ -59,7 +61,9 @@ async function start(kept = {}) {
   // ?mascot のときだけ、マスコットを部屋の真ん中に出す（人は台ごと通り抜けられない）
   const mascot = new URLSearchParams(location.search).has('mascot') ? new (await import('./mascot.js')).Mascot({ world, x: 0, z: 0, calm: matchMedia('(prefers-reduced-motion: reduce)') }) : null;
   const Talk = mascot && (await talkLoad).Talk;
+  let juke = null;                              // ジュークボックス（下で作る）
   const walkGrid = () => {
+    juke?.rest();                               // 出ている引き出しを、じゃまな物として数えない
     let grid;
     if (arcade) {
       const shown = arcade.sign.visible;
@@ -93,11 +97,12 @@ async function start(kept = {}) {
   const paint = () => {
     board?.follow();
     if (editor.top) { editor.look(); renderer.render(world, editor.camera); return; }
-    const e = eyeNow();
+    const e = juke ? juke.look(eyeNow()) : eyeNow();
     const fov = baseFov + (tour.active ? tour.rush * 16 : 0);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.position.set(e.x, e.y, e.z);
     camera.rotation.set(e.pitch, e.yaw, e.roll || 0);
+    juke?.frame(camera);
     // 歩く視点の模様替えでは、浮かぶ板が家具を隠さないようにする。机の上のノートPCは、物を置く目安になるので残す
     const hide = board && editor.walking ? board.group.children.filter(o => o !== board.laptop && o.visible) : [];
     for (const o of hide) o.visible = false;
@@ -137,6 +142,9 @@ async function start(kept = {}) {
     if (arcade?.details) busy = arcade.details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
     post?.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
+    juke?.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
+    const tune = juke ? juke.step(dt, { eye: tour.active ? tour.eye : walker, mark: [inside(), tour.active && !leaving ? tour.current : '', editor.active, arcadeBusy()].join(), inPlaza: !!arcade?.inPlaza }) : { busy: false, wait: 0 };
+    if (tune.busy) busy = true;
     const shine = board ? board.step(dt, {
       eye: tour.active ? tour.eye : walker, active: inside() && !SCREEN && !editor.active,
       view: !tour.active || leaving ? null : tour.current === 'board' && (!tour.move || tour.move.cut || tour.move.short) ? 'on' : 'off'
@@ -147,7 +155,7 @@ async function start(kept = {}) {
       online?.tell(me);
     }
     people.showMe = !SCREEN && (tour.active || !inside());
-    people.clear = !SCREEN && !inside() ? 2.7 : tour.active && tour.current !== 'all' ? 1.35 : 0.8;   // 目印を見るときは、手前の人で隠れないようにする
+    people.clear = !SCREEN && !inside() ? 2.7 : juke?.busy ? 1.35 : tour.active && tour.current !== 'all' ? 1.35 : 0.8;   // 目印を見るときは、手前の人で隠れないようにする
     const crowd = people.step(dt);
     if (!people.showMe && me.act) people.pose(me, 0, false);
     const wait = mascot ? mascot.step(now, tour.active ? tour.eye : walker, camera) : 0;
@@ -158,7 +166,7 @@ async function start(kept = {}) {
     else {
       running = false;
       // 呼吸だけ・掲示板の光のゆらぎ・マスコット・ゲートの渦だけが動いているときは、間をあけて描く
-      const rest = Math.min(crowd === 1 ? 55 : Infinity, shine === 1 ? 70 : Infinity, wait || Infinity, arcadeState.wait || Infinity);
+      const rest = Math.min(crowd === 1 ? 55 : Infinity, shine === 1 ? 70 : Infinity, wait || Infinity, arcadeState.wait || Infinity, tune.wait || Infinity);
       if (rest < Infinity) { clearTimeout(later); later = setTimeout(() => { if (running) return; running = true; requestAnimationFrame(tick); }, rest); }
     }
   };
@@ -195,7 +203,7 @@ async function start(kept = {}) {
     controls.release(); controls.free(); controls.enabled = false;
     return () => { controls.enabled = !editor.active && !tour.active; if (was) controls.capture({ pointerType: 'mouse' }); };
   };
-  const ready = () => page.contains('inside') && !editor.active && !tour.move;
+  const ready = () => page.contains('inside') && !editor.active && !tour.move && !juke?.busy;
   // 作品の展示（棚の上の作品と本）。読めないときも、部屋はそのまま使える
   const works = new Works({
     furniture, canvas, camera, sign: 'sign_works', calm: tour.calm,
@@ -211,6 +219,18 @@ async function start(kept = {}) {
     board = new Hologram({ world, table: desk, items: news, furniture, canvas, camera, calm, ready, pause, redraw: () => wake(), locked: () => controls.locked, say: text => { $('info-text').textContent = text; } });
     const list_ = tour.list.bind(tour);
     tour.list = () => { const view = board.view(tour.fov, room.bounds, (x, z) => walker.grid.isFree(x, z)), all = list_(); if (view) all.splice(1, 0, view); return all; };
+  }
+  // ジュークボックス。読めないときは、飾りとして置いたままにする
+  const jukeItem = furniture.get('jukebox_01');
+  if (jukeItem) {
+    try {
+      const songs = readSongs(await fetch('jukebox.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }));
+      if (songs.length) {
+        juke = new Jukebox({ item: jukeItem, songs, music: new JukeMusic({ sound, calm }), canvas, camera, renderer, calm, ready: () => ready() && !arcadeBusy(), pause, redraw: () => wake(), screen: SCREEN });
+        const list_ = tour.list.bind(tour);
+        tour.list = () => { const view = juke.place((x, z) => walker.grid.isFree(x, z)), all = list_(); if (view) all.push(view); return all; };
+      }
+    } catch (error) { console.warn('jukebox', error); }
   }
   // 掲示板の内容。会話サーバーに記事があればそれを、なければ（読めないときも）activities.json を出す。
   // 招待のない人は、online.json の board に入口が書いてあるときだけ、「だれでも」の記事を読む
@@ -368,6 +388,7 @@ async function start(kept = {}) {
   };
   const setEditing = on => {
     if (on === editor.active || (on && arcadeBusy())) return;
+    juke?.rest();
     dropTour();
     if (on) talk?.close();
     page.toggle('editing', on);
@@ -583,7 +604,7 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: arcade?.inPlaza ? arcade.returnSpot() : { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { setMail, people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, motion, board, mascot, talk, arcade, get admin() { return admin; } };
+  window.techgare = { setMail, people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, motion, board, juke, mascot, talk, arcade, get admin() { return admin; } };
   sound.watch(window.techgare);
 
   connectLayout({

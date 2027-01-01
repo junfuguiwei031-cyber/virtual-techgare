@@ -37,6 +37,7 @@ GitHub の `main` に反映した内容が、いつも同じ URL に出る。
 - `js/talk.js`：マスコットとの会話と、メンバー同士の chat（吹き出し、chat の窓）。招待リンク（`?mascot#join=…`）を開いた人だけが話せる。札がない人には会話の部品を出さず、通信もしない。ページを localhost か 127.0.0.1 で開いたときは、札がなくても試作（`mascot/server.py` を `TRIAL=1` で 8096）を使う。くわしくは `mascot/README.md`
 - `mascot/`：会話のサーバー（`server.py`）、招待の秘密を作る道具（`invite.py`）、その試験（`test_server.py`）
 - `js/arcade.js`、`arcade.json`、`models/mdl_game_hub_gate_v02.glb`（部屋のゲート）、`models/mdl_game_hub_gate_v01.glb`（広場のゲート）：ゲートの先のネオンのゲームセンター街の広場
+- `js/jukebox.js`、`js/jukebox-body.js`、`js/jukebox-music.js`、`jukebox.json`、`music/`、`img/juke/`：部屋のジュークボックス（動き、形、曲の鳴らし方、曲の一覧、曲、表紙）。曲と絵は Gemini で生成した自作のもの
 - `js/main.js`：全体をつなぐ部分
 
 部屋のモデルを差し替えるときは、`models/` に入れて `room.json` の `model` を書き換える。

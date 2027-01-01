@@ -298,6 +298,15 @@
     0.6
    ]
   },
+  "jukebox": {
+   "name": "ジュークボックス",
+   "type": "shelf",
+   "size": [
+    0.74,
+    1.29,
+    0.56
+   ]
+  },
   "sign_board": {
    "name": "活動の掲示板",
    "type": "sign",
@@ -766,6 +775,14 @@
    "z": -1.0127,
    "yaw": 2.9671,
    "shown": false
+  },
+  {
+   "id": "jukebox_01",
+   "object": "jukebox",
+   "x": -3.19,
+   "z": -3.3,
+   "yaw": 1.5708,
+   "shown": true
   },
   {
    "id": "sign_board_01",

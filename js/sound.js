@@ -15,11 +15,13 @@ const AT = {
   stow: [19.2945, 0.45, 0.2315], wave: [19.7895, 1.45, 0.1], jump: [21.2845, 0.42, 0.1122], land: [21.7495, 0.3, 0.1941], landfloor: [22.0944, 0.32, 0.2041],
   clap: [22.4594, 0.2, 0.2092], clap_b: [22.7044, 0.2, 0.2311], clap_c: [22.9494, 0.2, 0.2257], ask: [23.1944, 0.5, 0.1413], reply: [23.7394, 0.65, 0.1585],
   gateopen: [24.4344, 2.0, 0.6553], gateshut: [26.4794, 0.95, 0.3615], gatego: [27.4744, 2.2, 0.5012], lights: [29.7193, 2.3, 0.6155], gateback: [32.0643, 1.0, 0.6798],
-  gatesoft: [33.1093, 0.55, 0.1752], coin: [33.7043, 0.95, 0.441], air_room: [34.6993, 4.5, 0.0126], air_plaza: [39.2443, 7.5, 0.02]
+  gatesoft: [33.1093, 0.55, 0.1752], coin: [33.7043, 0.95, 0.441], 'juke-open': [34.6993, 0.85, 0.3928], 'juke-flip': [35.5943, 0.2, 0.1312], 'juke-flip_b': [35.8393, 0.2, 0.1316],
+  'juke-flip_c': [36.0842, 0.2, 0.1543], 'juke-pick': [36.3292, 0.42, 0.1754], 'juke-load': [36.7942, 1.15, 0.3698], 'juke-close': [37.9892, 0.8, 0.4898], air_room: [38.8342, 4.5, 0.0126],
+  air_plaza: [43.3792, 7.5, 0.02]
 };
 const LOOPS = { air_room: 4, air_plaza: 7 }, SEAM = 0.25;     // 場所の空気。ひと回りの長さと、前後の予備（秒）
-const VARY = { step: 0.12, floor: 0.12, press: 0.05, chat: 0.06, switch: 0.05, page: 0.08, clap: 0.08, wave: 0.08, drag: 0.15, turn: 0.06, put: 0.06, putsmall: 0.1, liftsmall: 0.1, next: 0.08, join: 0.1 };   // 毎回変える高さの幅
-const GAP = { join: 8, ask: 1, reply: 1, notice: 0.5, chat: 1.5, deny: 0.25, drag: 0.35, board: 0.6, boardshut: 0.6, 'work-forward': 0.3, 'book-pull': 0.3, 'post-slot': 1, 'calendar-lift': 1, 'cabinet-on': 0.5 };   // 同じ音を続けて鳴らさない間（秒）。ほかは 0.05
+const VARY = { step: 0.12, floor: 0.12, press: 0.05, chat: 0.06, switch: 0.05, page: 0.08, clap: 0.08, wave: 0.08, drag: 0.15, turn: 0.06, put: 0.06, putsmall: 0.1, liftsmall: 0.1, next: 0.08, join: 0.1, 'juke-flip': 0.08 };   // 毎回変える高さの幅
+const GAP = { join: 8, ask: 1, reply: 1, notice: 0.5, chat: 1.5, deny: 0.25, drag: 0.35, board: 0.6, boardshut: 0.6, 'work-forward': 0.3, 'book-pull': 0.3, 'post-slot': 1, 'calendar-lift': 1, 'cabinet-on': 0.5, 'juke-flip': 0.07, 'juke-open': 0.3, 'juke-close': 0.3 };   // 同じ音を続けて鳴らさない間（秒）。ほかは 0.05
 const DRY = new Set(['press', 'switch', 'open', 'close', 'notice', 'chat', 'deny']);     // 画面の音。部屋のひびきを付けない
 const MOST = 12, MOST_OTHERS = 4;                             // 同時に鳴らす数の上限（全部、ほかの人の音）
 const SIGNALS = { 'plaza-lights': 'lights', 'post-drop': 'post' };               // 合図の名前と、音の名前
@@ -98,6 +100,7 @@ class Sound {
     clearTimeout(this.rest);
     const g = this.master.gain, want = this.wanted;
     if (want && c.state !== 'running') { this.woke = performance.now(); c.resume().catch(() => {}); }
+    this.music?.sync();      // ジュークボックスの曲も、いっしょに休む・戻る
     if (want === this.up) return;
     this.up = want;
     const t = c.currentTime;
@@ -269,6 +272,7 @@ class Sound {
     const is = q => b.matches(q);
     if (b.getAttribute('aria-disabled') === 'true' || b.hasAttribute('data-off')) { this.play('deny'); return; }
     if (is('.play-go')) { this.coin = performance.now(); this.play('coin'); return; }
+    if (b.closest('[id^=juke]')) return;      // ジュークボックス。juke-* の合図で鳴る
     if (is('.works-prev,.works-next')) { this.play('next'); return; }
     if (is('#modes button,#views button,#kinds button,#colors button,summary,#admin nav button')) { this.play('switch'); return; }
     if (is('#enter,#sound,#acts button,#works-bar button,#post-bar button,#play-bar button,#play-ask button,#admin-open,#talk-open,#talk-list-btn,.post-x,.talk-x,.adm-x,.board-close,.works-close,#place-list,#place-acts button,#turn-left,#turn-right,#turn-quarter,#rise,#sink,#stow,#undo,#redo,#revert')) return;

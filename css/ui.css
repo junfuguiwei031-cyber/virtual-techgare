@@ -292,3 +292,49 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
 #stick.run i{background:var(--pick)}
 #stick.teach::after{content:"輪の外まで押すと走る";position:absolute;left:0;bottom:calc(100% + 12px);padding:5px 9px;border-radius:4px;background:rgba(22,34,46,.85);color:var(--paper);font-size:13px;font-weight:700;line-height:1.3;white-space:nowrap;pointer-events:none}
 .editing #stick.teach::after{display:none}
+/* ジュークボックス。近くで出るボタンは、ポストや棚と同じ所・同じ形 */
+#juke-bar{position:fixed;visibility:hidden;left:0;right:0;margin:auto;width:fit-content;display:flex;gap:10px;animation:hand .22s cubic-bezier(.2,.8,.3,1);bottom:calc(var(--y) + var(--dock,0px) + var(--high))}
+#juke-bar[hidden],#juke[hidden],#juke-now[hidden]{display:none}
+.inside #juke-bar{visibility:visible}:is(.editing,.in-arcade,.screen,.talk-typing) #juke-bar,body:has(#talk-list:not([hidden])) #juke-bar{visibility:hidden}
+body:has(#juke-bar:not([hidden])) :is(#works-bar,#post-bar){visibility:hidden!important}
+:is(#juke-bar,#juke) button{--h:4px;border-radius:5px;background:var(--paper);color:var(--ink);font-weight:700;box-shadow:0 var(--h) 0 var(--side),0 calc(var(--h) + 1px) 6px rgba(12,24,36,.35);transition:transform .07s,box-shadow .07s}
+:is(#juke-bar,#juke) button:active{transform:translateY(var(--h));box-shadow:0 0 0 var(--side),0 1px 2px rgba(12,24,36,.35)}
+#juke-bar button{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 18px;font-size:16px;white-space:nowrap}
+#juke-bar button[hidden]{display:none}
+:is(#juke-bar button:first-child,#juke .juke-go){--side:var(--go-side);background:var(--go);color:#fff}
+#juke-bar button::before,#juke :is(.juke-prev,.juke-next)::before{content:"";flex:none;width:22px;height:22px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+#juke-bar button{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='2.6'/%3E%3Cpath d='M12 6a6 6 0 0 1 6 6' stroke-linecap='round'/%3E%3C/svg%3E")}
+#juke-bar .juke-stop{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='6' width='12' height='12' rx='1.5'/%3E%3C/svg%3E")}
+#juke-bar kbd{margin-left:2px;padding:1px 7px;background:rgba(255,255,255,.24);font:inherit;font-size:13px}#juke-bar .juke-stop kbd{background:var(--well)}
+@media (hover:hover){:is(#juke-bar button:first-child,#juke .juke-go):hover{background:#28608f}#juke button:not(.juke-go):hover{background:#fff}}
+@media (min-width:900px) and (hover:hover) and (pointer:fine){#juke-bar{bottom:80px}.touring #juke-bar{bottom:var(--y)}}
+@media (any-pointer:coarse){body:not(.touring) #juke-bar{left:auto;right:var(--r);margin:0;gap:8px}}
+/* 今の曲。左上の人数の下に、小さな札で出す */
+#juke-now{position:fixed;visibility:hidden;left:var(--l);top:calc(var(--t) + 58px);margin:0;max-width:min(240px,calc(100vw - 32px));display:flex;align-items:center;gap:7px;padding:2px 11px 2px 9px;border-radius:4px;background:#2c6045;color:#fff;font-size:14px;font-weight:700;pointer-events:none}
+#juke-now::before{content:"";flex:none;width:13px;height:13px;border-radius:50%;background:radial-gradient(circle,#2c6045 0 2.2px,var(--pick) 2.7px)}
+#people:not([hidden])~#juke-now{top:calc(var(--t) + 92px)}
+.inside #juke-now{visibility:visible}:is(.editing,.in-arcade,.screen,.juking,.talk-typing) #juke-now{visibility:hidden}
+/* 選んでいるあいだは、ほかのボタンをしまう */
+.juking :is(#modes,#tools,#people,#acts,#stick,#views,#hint-look,#talk-dock,#works-bar,#post-bar,#works-aim,#board-aim){visibility:hidden!important}
+.juking #view{cursor:default;touch-action:none}
+/* 選ぶ画面：緑の引き出しの前板に、名札のさし口とボタンが付いた形 */
+#juke{position:fixed;z-index:5;left:0;right:0;bottom:var(--b);margin:auto;width:min(620px,calc(100vw - var(--l) - var(--r)));display:grid;grid-template:"prev label next" auto "shut go go" auto "by by by" auto/58px 1fr 58px;gap:12px;padding:16px 20px 10px;border-radius:6px;color:#fff;
+  background:radial-gradient(circle at 9px 9px,#c9cecb 0 3px,rgba(0,0,0,.3) 3.4px 4.4px,transparent 5px),radial-gradient(circle at calc(100% - 9px) 9px,#c9cecb 0 3px,rgba(0,0,0,.3) 3.4px 4.4px,transparent 5px),radial-gradient(circle at 9px calc(100% - 9px),#c9cecb 0 3px,rgba(0,0,0,.3) 3.4px 4.4px,transparent 5px),radial-gradient(circle at calc(100% - 9px) calc(100% - 9px),#c9cecb 0 3px,rgba(0,0,0,.3) 3.4px 4.4px,transparent 5px),#35704f;
+  box-shadow:inset 0 0 0 1px rgba(190,222,196,.45),0 5px 0 #1d4531,0 14px 30px rgba(8,18,28,.45);animation:hand .3s .18s cubic-bezier(.2,.8,.3,1) backwards}
+#juke .juke-label{grid-area:label;min-width:0;padding:8px 16px 10px;border:4px solid #b6bbb8;border-radius:4px;background:#f6f0e1;color:var(--ink);box-shadow:inset 0 2px 3px rgba(40,30,10,.35),0 1px 2px rgba(0,0,0,.4)}
+#juke p,#juke h2{margin:0}
+#juke .juke-count{font-size:13px;font-weight:700;color:#2c6045;font-variant-numeric:tabular-nums}
+#juke h2{font-size:23px;font-weight:900;line-height:1.35}
+#juke .juke-note{font-size:14.5px;line-height:1.5;color:#4a4436}
+#juke button{display:flex;align-items:center;justify-content:center;min-height:50px;padding:0 16px;font-size:16px;white-space:nowrap}
+#juke .juke-prev{grid-area:prev;padding:0;--i:var(--i-prev)}#juke .juke-next{grid-area:next;padding:0;--i:var(--i-next)}
+#juke .juke-close{grid-area:shut;width:max-content;min-width:104px}#juke .juke-go{grid-area:go;justify-self:stretch;margin-left:58px;font-size:17px}
+#juke small{grid-area:by;text-align:right;font-size:12px;line-height:1.3;color:#d9ead9}
+@media (max-width:640px){body:not(.touring) #juke-bar{flex-direction:column;align-items:stretch}#juke{grid-template-columns:50px 1fr 50px;gap:10px;padding:14px 14px 8px}#juke .juke-label{padding:6px 11px 8px}#juke h2{font-size:19px}#juke .juke-note{font-size:13.5px}#juke .juke-close{min-width:92px}#juke .juke-go{margin-left:44px}}
+/* 横向きのスマホ：右側に縦に置く */
+@media (orientation:landscape) and (max-height:500px){
+  #juke{left:auto;right:var(--r);top:10px;bottom:14px;margin:auto 0;width:258px;height:fit-content;max-height:calc(100dvh - 24px);grid-template:"label label" auto "prev next" auto "go go" auto "shut shut" auto "by by" auto/1fr 1fr;gap:9px;padding:16px 16px 7px}
+  #juke button{min-height:44px}#juke .juke-go{margin:0}#juke .juke-close{width:auto}#juke h2{font-size:19px}#juke .juke-note{font-size:13px}
+  #juke-bar{bottom:calc(var(--y) + max(64px,var(--dock,0px)))}.touring #juke-bar{left:auto;right:calc(var(--r) + var(--dock-w,0px));margin:0;bottom:var(--y)}
+}
+@media (prefers-reduced-motion:reduce){#juke-bar,#juke{animation-name:show}}

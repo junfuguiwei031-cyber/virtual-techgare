@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WalkGrid } from './grid.js';
 import { makeSign, makeMarker } from './signs.js';
 import { setHeight } from './layout.js';
+import { makeJukebox } from './jukebox-body.js';
 
 async function download(url, onProgress) {
   const res = await fetch(url);
@@ -113,7 +114,7 @@ export async function loadRoom(room, onProgress) {
   scene.add(walls);
   for (const place of list.placements) {
     const info = list.objects[place.object];
-    const item = info.type === 'sign' ? makeSign(info) : library.getObjectByName(place.object).clone();
+    const item = info.type === 'sign' ? makeSign(info) : place.object === 'jukebox' ? makeJukebox() : library.getObjectByName(place.object).clone();
     if (info.type === 'cord') item.add(makeMarker());
     item.name = place.id;
     item.position.set(place.x, 0, place.z);

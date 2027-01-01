@@ -1,0 +1,11 @@
+{
+  "credit": "曲：Geminiで生成",
+  "songs": [
+    { "id": "asa", "title": "朝の部室", "note": "窓から光が入る、ゆったりしたローファイ", "file": "music/asa.m4a", "seconds": 92, "cover": "img/juke/asa.webp" },
+    { "id": "mokumoku", "title": "もくもく開発", "note": "手を動かしたくなる、軽い電子音とリズム", "file": "music/mokumoku.m4a", "seconds": 94, "cover": "img/juke/mokumoku.webp" },
+    { "id": "zenjitsu", "title": "文化祭の前の日", "note": "手拍子と生の楽器。準備が楽しい日の曲", "file": "music/zenjitsu.m4a", "seconds": 81, "cover": "img/juke/zenjitsu.webp" },
+    { "id": "neon", "title": "ネオンの広場", "note": "夜の街を走る、80年代風のシンセ", "file": "music/neon.m4a", "seconds": 95, "cover": "img/juke/neon.webp" },
+    { "id": "kaerimichi", "title": "夜の帰り道", "note": "静かなピアノとウッドベース", "file": "music/kaerimichi.m4a", "seconds": 118, "cover": "img/juke/kaerimichi.webp" },
+    { "id": "raitei", "title": "雷帝ロードビレッジ", "note": "「魔法バトル」のボスの曲", "file": "music/raitei.m4a", "seconds": 128, "cover": "img/juke/raitei.webp" }
+  ]
+}
