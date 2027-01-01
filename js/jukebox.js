@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { notice } from './notice.js';
 import { DRAWER, CASE, DISC, makeCases, shine } from './jukebox-body.js';
 
 // 部屋のジュークボックス。近づくと「曲を選ぶ」が出て、押すと引き出しが開き、CDの箱を選べる。
+// 「みんな」で聞く曲は、会話サーバーが持つ（js/online.js の /here に付いて届き、/juke でかける・止める）。this.ours がその様子、this.kind がいま入っている盤の種類
 // 流れ（this.state）：rest 閉じている → open 引き出しが出る → pick 選ぶ → load 盤がプレーヤーへ飛ぶ → close 閉じる
 const NEAR = 2.1, FACE = 0.7;                 // ボタンを出す距離（m）と、正面を向いている度合い
 const FAR = 7, CLOSE = 3.2;                   // 再生中に描く距離（m）。CLOSE より遠いと、描く回数を減らす
@@ -13,6 +15,7 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const span = (t, [a, b]) => smoothstep(t, a, b);
 const near = (angle, base) => base + Math.atan2(Math.sin(angle - base), Math.cos(angle - base));
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const WHO = 'techgare-juke-who';              // 前に選んだ「聞く人」
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const X = new THREE.Vector3(1, 0, 0), FLAT = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
 
@@ -20,8 +23,13 @@ export const readSongs = data => (Array.isArray(data?.songs) ? data.songs : []).
 
 export class Jukebox {
   // ready：いま選び始めてよいか、pause：歩く操作を止める（返した関数で戻す）、redraw：描き直す
-  constructor({ item, songs, music, canvas, camera, renderer, calm, ready, pause, redraw, screen }) {
-    Object.assign(this, { item, songs, music, canvas, camera, calm, ready, pause, redraw, screen });
+  constructor({ item, songs, music, canvas, camera, renderer, calm, ready, pause, redraw, screen, entered = () => true, ask = null }) {
+    // entered：部屋に入ったか、ask：会話サーバーの /juke に頼む
+    Object.assign(this, { item, songs, music, canvas, camera, calm, ready, pause, redraw, screen, entered, ask });
+    this.kind = null;                          // 入っている盤。'self' 自分だけ、'all' みんな
+    this.ours = null; this.shared = false;     // みんなの曲の様子、いま「みんな」を使えるか
+    this.mute = false;                         // みんなの曲を、自分は聞かない
+    try { this.all = localStorage.getItem(WHO) === 'all'; } catch { this.all = false; }
     this.parts = item.juke;
     const { list, covers, materials } = makeCases(item, songs.length);
     this.cases = list.map((c, i) => ({ ...c, tilt: -0.1, spin: 0, up: 0 }));
@@ -54,9 +62,14 @@ export class Jukebox {
     const key = k => el('kbd', { className: 'keys', textContent: k });
     this.bar = el('div', { id: 'juke-bar', hidden: true },
       button(['曲を選ぶ', key('J')], () => this.show()), this.stopButton = button(['止める', key('K')], () => this.stop(), { className: 'juke-stop', hidden: true }));
+    this.stopText = this.stopButton.firstChild;
     this.bar.setAttribute('role', 'group'); this.bar.setAttribute('aria-label', 'ジュークボックス');
+    // 左上の札：自分の曲。みんなの曲は、お知らせの札（notice.js）で出す
     this.name = el('p', { id: 'juke-now', hidden: true });
     this.name.setAttribute('role', 'status');
+    this.whoButtons = [['自分だけ', false], ['みんな', true]].map(([label_, all]) => button([el('i', { className: 'juke-bulbs' }), label_], () => this.setWho(all)));
+    this.who = el('div', { className: 'juke-who', hidden: true }, ...this.whoButtons);
+    this.who.setAttribute('role', 'group'); this.who.setAttribute('aria-label', '聞く人');
     this.count = el('p', { className: 'juke-count' });
     this.title = el('h2', { id: 'juke-title' });
     this.note = el('p', { className: 'juke-note' });
@@ -65,7 +78,7 @@ export class Jukebox {
     const prev = button('', () => this.flip(-1), { className: 'juke-prev' }), next = button('', () => this.flip(1), { className: 'juke-next' });
     prev.setAttribute('aria-label', '前の曲'); next.setAttribute('aria-label', '次の曲');
     this.go = button('この曲をかける', () => this.load(), { className: 'juke-go' });
-    this.page = el('div', { id: 'juke', hidden: true }, prev, label, next, button('閉じる', () => this.close(), { className: 'juke-close' }), this.go, el('small', { textContent: '曲と絵：Geminiで生成' }));
+    this.page = el('div', { id: 'juke', hidden: true }, prev, label, next, this.who, button('閉じる', () => this.close(), { className: 'juke-close' }), this.go, el('small', { textContent: '曲と絵：Geminiで生成' }));
     this.page.setAttribute('role', 'dialog'); this.page.setAttribute('aria-labelledby', 'juke-title');
     document.body.append(this.bar, this.name, this.page);
   }
@@ -75,16 +88,133 @@ export class Jukebox {
     this.count.textContent = `${this.index + 1} / ${this.songs.length}${on ? '　再生中' : ''}`;
     this.title.textContent = s.title;
     this.note.textContent = s.note;
-    this.go.textContent = on ? 'はじめからかける' : 'この曲をかける';
+    const all = this.forAll;
+    this.go.textContent = all ? 'みんなでかける' : on && this.kind === 'self' ? 'はじめからかける' : 'この曲をかける';
+    this.who.hidden = !this.shared;
+    this.page.classList.toggle('with-who', this.shared);
+    this.whoButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(all === !!i)));
   }
 
   writeNow() {
-    const s = this.song;
-    clearTimeout(this.hush);
-    this.name.hidden = !s;
-    this.name.textContent = s ? s.title : '';
-    this.stopButton.hidden = !s;
+    const s = this.song, mine = s && this.kind === 'self', o = this.ours?.song, hearing = this.hearing;
+    if (!this.telling) { this.name.hidden = !mine; this.name.textContent = mine ? s.title : ''; }
+    const label = this.kind === 'all' ? 'みんなの曲を止める' : '止める';
+    this.stopButton.hidden = !s || (this.kind === 'all' && !this.shared);
+    if (this.stopText.data !== label) this.stopText.data = label;
+    this.stopButton.disabled = !!this.asking;
+    this.stopButton.classList.toggle('juke-all', this.kind === 'all');
+    // みんなの曲。広場では聞こえないので、札も出さない
+    if (!o || this.plaza || !this.item.visible) { notice.hide('juke'); return; }
+    notice.show({
+      key: 'juke', scene: 'juke', title: o.title, text: hearing ? 'みんなで聞いています' : 'みんなの曲がかかっています', say: hearing ? `みんなで「${o.title}」を聞いています` : `みんなの曲「${o.title}」がかかっています`,
+      image: o.cover, on: hearing, actions: [{ label: hearing ? '聞かない' : '聞く', name: hearing ? '自分は聞かない' : 'みんなの曲を聞く', key: 'L', main: !hearing, act: () => this.choose(!this.hearing) }]
+    });
   }
+
+  // 短い知らせを、左上の札に5秒だけ出す
+  say(words) {
+    clearTimeout(this.telling);
+    this.name.hidden = false; this.name.textContent = words;
+    this.telling = setTimeout(() => { this.telling = 0; this.writeNow(); }, 5000);
+  }
+
+  // ---- みんなで聞く ----
+  get forAll() { return this.all && this.shared; }
+  get hearing() { return this.kind === 'all' && this.playing && !this.mute; }
+
+  setWho(all) {
+    this.all = all;
+    try { localStorage.setItem(WHO, all ? 'all' : 'self'); } catch {}
+    this.write();
+  }
+
+  // 会話サーバーとつながっているか。切れても、かかっている曲はそのまま
+  reach(open) {
+    const on = !!open && !!this.known && !this.screen;
+    if (on === this.shared) return;
+    this.shared = on;
+    if (this.busy) { this.write(); this.measure(); }
+    this.writeNow();
+  }
+
+  // サーバーから届いた、みんなの曲の様子。askedAt は問い合わせた時刻。何もなければ、みんなで聞けないサーバーか、招待が切れた
+  hear(d, askedAt = 0) {
+    if (this.screen) return;
+    if (d === undefined || d === null) { this.known = false; this.ours = null; this.reach(false); this.follow(); return; }
+    if (this.asking || askedAt < (this.askedAt || 0)) return;      // かける・止めるの返事より前の様子は使わない
+    this.take(d, askedAt);
+  }
+
+  take(d, askedAt) {
+    if (typeof d !== 'object' || typeof d.n !== 'string' || !d.n || d.n.length > 64 || typeof d.id !== 'string') return;
+    const now = performance.now(), trip = (now - askedAt) / 1000, song = this.songs.find(s => s.id === d.id), old = this.ours;
+    if (d.id && !(Number.isFinite(d.s) && d.s >= 0)) return;
+    const base = now / 1000 - (d.s || 0) - trip / 2;               // 曲の頭が鳴った時刻（このページの時計）
+    // 同じ曲の間は、いちばん早く往復できた時の値を使う（通信の遅れで、合わせる所がふらつかない）
+    if (old && old.n === d.n) { if (trip < old.trip) Object.assign(old, { base, trip }); }
+    else this.ours = { n: d.n, song, base, trip };
+    this.known = true;
+    this.reach(true);
+    this.follow();
+  }
+
+  // みんなの曲に、盤と音を合わせる。選んでいる途中と、自分の曲を聞いている間は、変えずに待つ
+  follow() {
+    if (this.screen) return;
+    this.later = false;
+    if (this.busy || this.asking || !this.entered() || !this.item.visible) { this.later = true; this.writeNow(); return; }
+    const o = this.ours;
+    if (!(this.playing && this.kind === 'self')) {
+      if (!o?.song) { if (this.kind === 'all') this.halt(); }
+      else if (this.failed !== o.n && !(this.kind === 'all' && this.playing && this.on === o.n)) {
+        this.disc = this.songs.indexOf(o.song); this.kind = 'all'; this.on = o.n; this.playing = true; this.broken = false;
+        this.sing();
+        this.pose(); this.redraw();
+      }
+    }
+    this.writeNow();
+  }
+
+  // みんなの曲が始まってからの秒数
+  beatClock = () => performance.now() / 1000 - (this.ours?.base ?? 0);
+
+  // みんなの曲を鳴らす。「聞かない」の間は、読みこみもしない
+  sing() {
+    if (this.mute) { this.music.stop(); return; }
+    this.music.play(this.ours.song, this.beatClock);
+    this.music.start();
+  }
+
+  // 「聞く」「聞かない」
+  choose(hear) {
+    if (!this.ours?.song || this.busy || this.asking) return;
+    this.mute = !hear;
+    if (hear) this.failed = null;
+    if (hear && this.playing && this.kind === 'self') this.halt();
+    else if (this.kind === 'all' && this.playing) this.sing();
+    this.follow();
+  }
+
+  // サーバーに、かける・止めるを頼む
+  async tell(body, sorry) {
+    const at = performance.now();
+    this.asking = true;
+    this.writeNow();
+    let why = '', d = null;
+    try {
+      const r = await this.ask(body);
+      d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.juke) { why = text(d.error, 60) || sorry; d = null; }
+    } catch { why = sorry; }
+    this.asking = false; this.askedAt = performance.now();
+    if (d) {
+      const mine = body.id && d.juke.id === body.id && this.kind === 'all' && this.playing;
+      if (mine) this.on = d.juke.n;                // もう鳴らし始めているので、かけ直さない
+      this.ours = null;
+      this.take(d.juke, at);
+    } else { this.ours = this.before; notice.show({ key: 'juke-sorry', scene: 'juke', title: sorry, text: why === sorry ? '通信を確かめて、もう一度押してください' : why, seconds: 6 }); }
+    this.follow();
+    this.redraw();  }
 
   listen() {
     const typing = e => e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea,select,[contenteditable]');
@@ -92,7 +222,7 @@ export class Jukebox {
       if (typing(e)) return;
       if (!this.busy) {
         if (e.repeat || this.bar.hidden || !this.ready() || document.querySelector('dialog[open]')) return;
-        if (e.code === 'KeyJ') this.show(); else if (e.code === 'KeyK' && this.playing) this.stop();
+        if (e.code === 'KeyJ') this.show(); else if (e.code === 'KeyK' && !this.stopButton.hidden) this.stop();
         return;
       }
       const way = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -119,10 +249,9 @@ export class Jukebox {
     addEventListener('techgare-juke', e => {
       if (e.detail?.state !== 'error') return;
       this.broken = true; this.playing = false;
+      if (this.kind === 'all') this.failed = this.on || this.ours?.n;      // 同じ曲を、何度も読み直さない
       this.writeNow();
-      this.name.hidden = false; this.name.textContent = '曲を読み込めませんでした';
-      clearTimeout(this.hush);
-      this.hush = setTimeout(() => this.writeNow(), 5000);
+      this.say('曲を読み込めませんでした');
       this.redraw();
     });
   }
@@ -173,7 +302,8 @@ export class Jukebox {
   load() {
     if (this.state !== 'pick' && this.state !== 'open') return;
     const i = this.index, same = this.disc === i;
-    this.broken = false;
+    this.broken = false; this.going = this.forAll ? 'all' : 'self';
+    if (this.going === 'all') this.mute = false;
     this.music.play(this.songs[i]);             // 音を出す許しは、押した処理の中でしか取れない
     this.playing = false;
     if (same || this.calm.matches) { this.settle(i); this.close(); return; }
@@ -189,7 +319,17 @@ export class Jukebox {
   settle(i) {
     this.disc = i; this.next = this.old = null;
     this.playing = !this.broken;
+    this.kind = this.going;
     if (!this.playing) return;
+    if (this.kind === 'all') {
+      // ここから、みんなの画面でも鳴り始める
+      this.before = this.ours; this.on = null; this.failed = null;
+      this.ours = { n: '', song: this.songs[i], base: performance.now() / 1000, trip: Infinity };
+      this.music.clock = this.beatClock;
+      this.music.start();
+      this.tell({ id: this.songs[i].id }, 'みんなにかけられませんでした');
+      return;
+    }
     this.music.start();
     this.writeNow();
   }
@@ -209,9 +349,18 @@ export class Jukebox {
     this.redraw();
   }
 
+  // 「止める」ボタン。みんなの曲は、サーバーに頼んで全員の分を止める
   stop() {
+    if (this.kind !== 'all') { this.halt(); this.follow(); return; }
+    if (this.asking || !this.shared || !this.ours?.n) return;
+    this.before = this.ours;
+    this.tell({ id: '', n: this.ours.n }, '止められませんでした');
+  }
+
+  // この画面の曲を止める
+  halt() {
     this.music.stop();
-    this.playing = false;
+    this.playing = false; this.kind = null;
     this.writeNow();
     this.redraw();
   }
@@ -231,7 +380,7 @@ export class Jukebox {
 
   finish() {
     document.body.classList.remove('juking');
-    this.state = 'rest'; this.opened = false;
+    this.state = 'rest'; this.opened = false; this.later = true;
     this.resume?.(); this.resume = null;
     this.redraw();
   }
@@ -242,7 +391,9 @@ export class Jukebox {
     const { x, z } = this.item.position;
     this.music.place(x, z);
     this.music.listen(this.camera, inPlaza);
-    if (!this.item.visible && (this.playing || this.busy)) { this.rest(); this.stop(); }
+    if (this.plaza !== inPlaza) { this.plaza = inPlaza; this.writeNow(); }
+    if (!this.item.visible && (this.playing || this.busy)) { this.rest(); this.halt(); }
+    if (this.later && !this.busy && !this.asking && this.item.visible && this.entered()) this.follow();      // 待っていた、みんなの曲に合わせる
     let moving = false;
     if (this.busy) {
       this.mark ??= { mark, x: eye.x, z: eye.z };

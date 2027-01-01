@@ -43,6 +43,8 @@ async function start(kept = {}) {
   const news = await fetch('activities.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(readActivities).catch(error => { console.warn('activities', error); return []; });
   // ゲートの先の広場のデータを読み、書体にも文字を渡す
   const arcadeData = await fetch('arcade.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(error => { console.warn('arcade', error); return null; });
+  // 下の組み立ての途中で待つと、その間に描画が始まって失敗するので、ここで読んでおく
+  const jukeData = await fetch('jukebox.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(error => { console.warn('jukebox', error); return null; });
   await loadFonts(JSON.stringify([info, news, arcadeData || '']));
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 40);
@@ -224,9 +226,10 @@ async function start(kept = {}) {
   const jukeItem = furniture.get('jukebox_01');
   if (jukeItem) {
     try {
-      const songs = readSongs(await fetch('jukebox.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }));
+      const songs = readSongs(jukeData);
       if (songs.length) {
-        juke = new Jukebox({ item: jukeItem, songs, music: new JukeMusic({ sound, calm }), canvas, camera, renderer, calm, ready: () => ready() && !arcadeBusy(), pause, redraw: () => wake(), screen: SCREEN });
+        juke = new Jukebox({ item: jukeItem, songs, music: new JukeMusic({ sound, calm }), canvas, camera, renderer, calm, ready: () => ready() && !arcadeBusy(), pause, redraw: () => wake(), screen: SCREEN,
+          entered: () => inside(), ask: body => send(loadPass(), '/juke', body, AbortSignal.timeout(8000)) });
         const list_ = tour.list.bind(tour);
         tour.list = () => { const view = juke.place((x, z) => walker.grid.isFree(x, z)), all = list_(); if (view) all.push(view); return all; };
       }
@@ -484,7 +487,7 @@ async function start(kept = {}) {
     $('people').hidden = !online;
     $('big-count').textContent = others;
   };
-  const onChange = () => { showPeople(); if (!editor.active) wake(); };
+  const onChange = () => { juke?.reach(online?.state === 'open'); showPeople(); if (!editor.active) wake(); };
 
   // マスコットとの会話（吹き出し、入力欄、会話の一覧）
   const talk = Talk ? new Talk({ mascot, camera, wake, controls, canvas, eye: () => (tour.active ? tour.eye : walker), touring: () => tour.active, onBoard }) : null;
@@ -529,13 +532,18 @@ async function start(kept = {}) {
     admin?.setMail(on);
     setMail(on === true);
   };
+  // サーバーからの知らせを配る所。新しい知らせは、ここに1行足す。古いサーバーが付けない物と、招待が切れた時は undefined になる
+  const onNews = (d = {}, askedAt) => {
+    onMail(d.mail);
+    juke?.hear(d.juke, askedAt);
+  };
   // 招待リンクで入った人は、アバターの位置をやりとりする。札をもらったときに始め、使えなくなったらやめる
   const connect = () => {
     const pass = loadPass();
     if (botCount || pass?.token === online?.pass.token) return;
     online?.close();
-    if (online) onMail();
-    online = pass && new Online({ pass, bounds: room.bounds, people, onChange, onMail, place: arcade?.inPlaza ? 'plaza' : 'room' });
+    if (online) onNews();
+    online = pass && new Online({ pass, bounds: room.bounds, people, onChange, onNews, place: arcade?.inPlaza ? 'plaza' : 'room' });
     if (online && inside()) { online.joined = true; online.tell(me); }
     showPeople(); showGate();
   };

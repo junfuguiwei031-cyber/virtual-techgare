@@ -4,7 +4,7 @@
 動き方は2つ。
 - 既定：招待が必要。招待の合言葉で /join した人にだけ、署名した札を渡す。/log、/say、管理の操作は札が要る。
   秘密はリポジトリの外の設定ファイル（MASCOT_SECRETS、既定 ~/techgare-mascot-private/secrets.json）から読む。
-  使う道（/join /log /say /chat /here /post /board /admin/...）にだけ答え、ページやファイルは配らない。
+  使う道（/join /log /say /chat /here /juke /post /board /admin/...）にだけ答え、ページやファイルは配らない。
 - TRIAL=1：招待なしの試作。このPCの中（Host が 127.0.0.1 / localhost）からだけ使える。
 
 待ち受けはどちらも 127.0.0.1 だけ。ポートは PORT、AIの接続先は AI_URL、話せる時間は OPEN_HOURS で変えられる。
@@ -42,6 +42,8 @@ HERES = 900             # 1人が1分にアバターの位置を送れる回数�
 HERE_TABS = 3           # 1人が同時に開ける画面の数
 HERE_MAX = 100          # 部屋に出せるアバターの数
 HERE_GONE = 12          # この秒数届かない人は、いなくなったとみなす
+JUKE_MINUTE, JUKE_ALL = 10, 30   # みんなの曲をかける・止める回数：1人が1分、全体で1分
+JUKE_GONE = 60          # 部屋と広場にだれもいなくなって、この秒数がたったら、みんなの曲は止まったことにする
 POST_TEXT = 200         # 提案1件の長さ（字）
 POST_MINUTE = 2         # 1人が1分に送れる提案の数
 POST_DAY = 10           # 1人が1日に送れる提案の数
@@ -651,6 +653,55 @@ class People:
             return {p["id"]: p["spot"] for k, p in self.all.items() if k != (who, tab)}
 
 
+# ---- みんなで聞く曲（ジュークボックス） ----
+
+class Juke:
+    """いまかかっている曲の名前（短い英数字）と、かけた時刻だけをメモリに持つ。だれがかけたかは残さない。
+    曲の一覧や長さは知らない（ページが、秒数を曲の長さで割って使う）。夜も、会話や chat を止めている間も使える。"""
+    ID = re.compile(r"[a-z0-9-]{1,20}", re.A)
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.minute, self.total = Window(JUKE_MINUTE, 60), Window(JUKE_ALL, 60)
+        self._set("")
+
+    def _set(self, id_):
+        self.id, self.at, self.n = id_, now(), secrets.token_hex(5)   # 番号は毎回変わり、動かし直した後も前と重ならない
+        self.seen = self.at                       # 最後に、部屋か広場に人がいた時刻（かけた時は、かけた人がいるものとする）
+
+    def _sweep(self):
+        if self.id and now() - self.seen >= JUKE_GONE: self._set("")
+
+    def _state(self): return {"n": self.n, "id": self.id, **({"s": round(max(0, now() - self.at), 2)} if self.id else {})}
+
+    def look(self, present):
+        """いまの様子。present は、聞いてきた画面のアバターが部屋か広場にいるか（見ているだけの人や、閉じた画面は数えない）。"""
+        with self.lock:
+            self._sweep()
+            if present: self.seen = now()
+            return self._state()
+
+    def change(self, who, id_, n):
+        """id_ の曲をかける。空なら、番号 n の曲を止める（もう別の曲に変わっていたら、何もしない）。回数が多すぎたら None。"""
+        with self.lock:
+            if self.minute.full(who) or self.total.full("*"): return None
+            self.minute.add(who); self.total.add("*")
+            self._sweep()
+            if id_ or self.id and n == self.n: self._set(id_)
+            return self._state()
+
+
+# ---- みんなに知らせる物 ----
+
+def news(present):
+    """/here の返事に、いつも足す物。新しい知らせは、ここに1行足す。present は、聞いてきた画面のアバターが部屋か広場にいるか。
+    全員の画面が1秒に何度も聞くので、軽いものだけにする。だれがしたことかや、札の番号は入れない。"""
+    return {
+        "mail": POSTS.mail,                       # 読んでいない提案があるか（中身も数も返さない）
+        "juke": JUKE.look(present),               # みんなで聞いている曲
+    }
+
+
 # ---- 提案ポスト ----
 
 def tidy_post(text):
@@ -873,7 +924,7 @@ class Server(ThreadingHTTPServer):
         print("request error:", sys.exc_info()[0].__name__, flush=True)
 
 
-ROUTES = {"/join", "/log", "/say", "/chat", "/admin/chat", "/here", "/post", "/board", "/admin/delete", "/admin/block", "/admin/pause", "/admin/posts", "/admin/read", "/admin/drop",
+ROUTES = {"/join", "/log", "/say", "/chat", "/admin/chat", "/here", "/juke", "/post", "/board", "/admin/delete", "/admin/block", "/admin/pause", "/admin/posts", "/admin/read", "/admin/drop",
           "/admin/state", "/admin/board", "/admin/board/save", "/admin/board/drop", "/admin/board/undo"}
 
 
@@ -1061,7 +1112,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(tab, str) or not re.fullmatch(r"[a-z0-9]{10}", tab) or not isinstance(spot, str) or (spot and not SPOT.fullmatch(spot)): return self.reply(400, {})
             others = PEOPLE.here(p["i"], tab, spot)
             if others is None: return self.reply(429, {"error": "送りすぎです。"})
-            self.reply(200, {"people": others, "mail": POSTS.mail})   # mail：読んでいない提案があるか（中身も数も返さない）
+            self.reply(200, {"people": others, **news(bool(spot))})
+        elif route == "/juke": self.juke(d, p["i"])
         elif route == "/post": self.suggest(d, p["i"])
         elif route == "/board":
             if self.polled(p): self.reply(200, {"items": BOARD.seen(True)}) if BOARD.ok else self.reply(503, {})
@@ -1159,6 +1211,13 @@ class Handler(BaseHTTPRequestHandler):
         m = ROOM.post(name, text, who)
         self.reply(m[0], {"error": m[1]}) if isinstance(m, tuple) else self.reply(200, Room.public(m))
 
+    def juke(self, d, who):                       # みんなの曲をかける（id）、止める（id が空で、n がいまの番号）
+        id_, n = d.get("id"), d.get("n")
+        if not isinstance(id_, str) or not (Juke.ID.fullmatch(id_) if id_ else isinstance(n, str)): return self.reply(400, {})
+        if who in ROOM.blocked: return self.reply(403, {"error": "あなたの操作は、いま止められています。"})
+        juke = JUKE.change(who, id_, n)
+        self.reply(200, {"juke": juke}) if juke else self.reply(429, {"error": "続けて押しすぎです。1分ほど待ってから押してください。"})
+
     def suggest(self, d, who):
         text = d.get("text")
         if not isinstance(text, str) or len(text) > 1000: return self.reply(400, {"error": f"提案は{POST_TEXT}字までです。"})
@@ -1196,8 +1255,9 @@ SECRETS = None
 
 def reset():
     """会話と回数を、最初の状態にする（起動するときと、試験のとき）。"""
-    global ROOM, PEOPLE, POSTS, BOARD, JOIN
+    global ROOM, PEOPLE, JUKE, POSTS, BOARD, JOIN
     ROOM, PEOPLE = Room(Rest(None if TRIAL else REST_PATH), Rest(None if TRIAL else CHAT_PATH)), People()
+    JUKE = Juke()
     BOARD = None if TRIAL else Board(BOARD_PATH)
     POSTS = None if TRIAL else PostBox(POSTS_PATH)      # 招待なしの試作では、提案を受け取らない
     JOIN = {"bad_src": Window(*JOIN_BAD_SRC), "bad_all": Window(*JOIN_BAD_ALL),

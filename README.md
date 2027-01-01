@@ -38,6 +38,7 @@ GitHub の `main` に反映した内容が、いつも同じ URL に出る。
 - `mascot/`：会話のサーバー（`server.py`）、招待の秘密を作る道具（`invite.py`）、その試験（`test_server.py`）
 - `js/arcade.js`、`arcade.json`、`models/mdl_game_hub_gate_v02.glb`（部屋のゲート）、`models/mdl_game_hub_gate_v01.glb`（広場のゲート）：ゲートの先のネオンのゲームセンター街の広場
 - `js/jukebox.js`、`js/jukebox-body.js`、`js/jukebox-music.js`、`jukebox.json`、`music/`、`img/juke/`：部屋のジュークボックス（動き、形、曲の鳴らし方、曲の一覧、曲、表紙）。曲と絵は Gemini で生成した自作のもの
+- `js/notice.js`：お知らせの札（場所と出す順番は共通。見た目は場面ごとに `css/ui.css` で決める）
 - `js/main.js`：全体をつなぐ部分
 
 部屋のモデルを差し替えるときは、`models/` に入れて `room.json` の `model` を書き換える。

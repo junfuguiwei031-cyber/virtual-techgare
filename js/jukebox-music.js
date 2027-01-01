@@ -1,8 +1,10 @@
 // ジュークボックスの曲。選んだ1曲だけを読み、部屋の効果音（sound.js）と同じ出口から、小さめに鳴らす。
 // 使い方：指で押した処理の中で play(song) → 盤が入ったら start() → 止めるときは stop()。描くたびに listen(camera, 広場にいるか)
+// みんなで聞くとき：play(song, clock)。clock() は、かけてからの秒数。鳴り始めと戻った時に、そこへ合わせる
 // 「音」の切、M、別のタブ、ゲートのゲーム中は、sound.js から sync() が呼ばれて止まり、戻ると続きから鳴る
 const VOLUME = 0.1;                         // 曲の大きさ。ボタンや足音のじゃまをしない所（曲どうしの大きさは、ファイルの中でそろえてある）
 const NEAR = 1.6, FAR = 0.3;                // この距離（m）までは、そのままの大きさ。離れても、部屋の中ではここまでしか小さくしない
+const LATE = 1.5, CHECK = 2;                // 鳴っている間は、これよりずれた時だけ合わせ直す（秒）。調べる間かく（秒）
 const IN = 0.25, OUT = 0.5, PLAZA = 1.2;    // 鳴り始め、止める、広場へ行くときの、消えるまでの秒数
 
 export class JukeMusic {
@@ -17,13 +19,14 @@ export class JukeMusic {
   get playing() { return this.state === 'playing'; }
 
   // 曲を決めて読み始める。まだ鳴らさない。スマホでは、押した処理の中で1度 play() した <audio> だけが、あとから鳴らせる
-  play(song) {
+  play(song, clock = null) {
     if (!song?.file) return;
     clearTimeout(this.ending);
     if (window.AudioContext) this.sound?.start();
     const el = this.el ||= this.make();
     this.fade(0, 0.02); this.up = false;
     el.pause();
+    this.clock = clock; this.quiet = false;
     this.song = song; this.turn = (this.turn || 0) + 1;
     el.src = new URL(`../${song.file}`, import.meta.url).href;
     this.change('ready');
@@ -54,7 +57,39 @@ export class JukeMusic {
       this.pan = e ? 0.5 * Math.min(1, d / 2) * (dx * e[0] + dz * e[2]) / (d || 1) : 0;
     }
     if (inPlaza !== this.away) { this.away = inPlaza; this.sync(); }
-    else if (this.up && (Math.abs(this.near - this.set) > 0.01 || Math.abs(this.pan - this.side) > 0.01)) this.aim(0.12);
+    else if (this.up && !this.quiet && (Math.abs(this.near - this.set) > 0.01 || Math.abs(this.pan - this.side) > 0.01)) this.aim(0.12);
+    if (this.clock && this.up && !this.quiet && performance.now() - (this.checked || 0) > CHECK * 1000) {
+      this.checked = performance.now();
+      if (Math.abs(this.drift()) > LATE) { this.fade(0, 0.04); this.quiet = true; setTimeout(() => this.join(), 160); }
+    }
+  }
+
+  // ---- みんなの曲の、今の所に合わせる ----
+  // 今あるべき所からのずれ（秒。遅れていると負）。くり返しのつなぎ目をまたいでも、近いほうで数える
+  drift() {
+    const n = this.el.duration;
+    if (!this.clock || !(n > 0)) return 0;
+    const d = (this.el.currentTime - this.clock()) % n;
+    return d > n / 2 ? d - n : d < -n / 2 ? d + n : d;
+  }
+
+  // 音を出さずに今の所へ動かし、合ってから鳴らす。読みこみで遅れた分は、次の1回で先回りする
+  join() {
+    clearTimeout(this.joining);
+    const el = this.el, turn = this.turn;
+    let tries = 0, lead = 0;
+    this.quiet = true;
+    const look = () => {
+      if (turn !== this.turn || !this.up) { this.quiet = false; return; }
+      if (el.readyState >= 3 && !el.seeking && !el.paused) {
+        const d = this.drift();
+        if (Math.abs(d) < 0.12 || tries >= 4) { this.quiet = false; this.checked = performance.now(); this.aim(IN / 3); return; }
+        if (tries++) lead = Math.max(0, Math.min(2, lead - d));
+        el.currentTime = (this.clock() + lead) % el.duration;
+      }
+      this.joining = setTimeout(look, 120);
+    };
+    look();
   }
 
   // 0〜1。電球を明るくするための、今の音の大きさ。速く点滅しないよう、ゆっくり下がる
@@ -62,7 +97,7 @@ export class JukeMusic {
     const now = performance.now(), dt = Math.min(0.1, (now - (this.read || now)) / 1000);
     this.read = now;
     let to = 0;
-    if (this.up && this.ear && this.el && !this.el.paused) {
+    if (this.up && !this.quiet && this.ear && this.el && !this.el.paused) {
       if (this.calm?.matches ?? this.calm) to = 0.5;
       else {
         this.ear.getFloatTimeDomainData(this.wave);
@@ -104,7 +139,7 @@ export class JukeMusic {
     const want = this.state === 'playing' && !this.away && !!this.sound?.wanted;
     if (!this.el || want === this.up) return;
     clearTimeout(this.ending);
-    if (want) { if (!this.wire()) return; this.up = true; this.run(); this.aim(IN / 3); return; }
+    if (want) { if (!this.wire()) return; this.up = true; this.run(); if (this.clock) this.join(); else this.aim(IN / 3); return; }
     this.up = false;
     const wait = !this.sound?.wanted ? 0.2 : this.state === 'playing' ? PLAZA : OUT;
     this.fade(0, wait / 4);

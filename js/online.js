@@ -32,8 +32,8 @@ const PHONE = matchMedia('(pointer: coarse)');
 const AWAY = 240;                      // PCで画面を隠したまま、この秒数たったら席を外す（そのあとはブラウザが通信を間引くため）
 
 export class Online {
-  constructor({ pass, bounds, people, onChange, place = 'room', onMail = () => {} }) {
-    Object.assign(this, { pass, bounds, people, onChange, place, onMail });   // place：自分がいる場所（room か plaza）
+  constructor({ pass, bounds, people, onChange, place = 'room', onNews = () => {} }) {
+    Object.assign(this, { pass, bounds, people, onChange, place, onNews });   // place：自分がいる場所（room か plaza）
     this.tab = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
     this.seen = new Map();             // いまいる人の番号と、最後に届いた様子（部屋と広場の両方）
     this.sentPlace = null;             // サーバーに置いてある自分の位置が、どちらの場所のものか
@@ -110,7 +110,7 @@ export class Online {
       this.fails = 0;
       if (!spot) this.sentPlace = null;
       this.take(d.people || {});
-      this.onMail(d.mail);                        // 提案ポストに、読んでいない提案があるか。古いサーバーは何も付けない
+      this.onNews(d, this.askedAt);               // サーバーからの知らせ（提案ポスト、みんなで聞いている曲など）。問い合わせた時刻も渡す
       this.setState('open');
       const now = performance.now(), quick = pace(this.others);
       next = moving ? 0 : !this.seen.size ? ALONE : now - this.movedAt < 3000 || now - (this.stirAt || -1e9) < 3000 ? quick : STILL;

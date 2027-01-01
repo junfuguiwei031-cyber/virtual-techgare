@@ -739,6 +739,11 @@ class Cards(unittest.TestCase):
         self.assertEqual((here / "info.json").read_text(encoding="utf-8"), (here.parent / "info.json").read_text(encoding="utf-8"))
 
 
+def HERE_NEWS():
+    """何も起きていない時に、/here の返事に足される物。"""
+    return {"mail": False, "juke": {"n": server.JUKE.n, "id": ""}}
+
+
 class Here(Base):
     A, B = "aaaaaaaaaa", "bbbbbbbbbb"
     SPOT = "35,120,-340,90,7w"
@@ -747,7 +752,7 @@ class Here(Base):
 
     def test_others_only(self):
         a, b = self.join(), self.join()
-        self.assertEqual(self.here(a)[1], {"people": {}, "mail": False})
+        self.assertEqual(self.here(a)[1], dict(HERE_NEWS(), people={}))
         s, d, _ = self.here(b, "00,0,0,0,1n")
         self.assertEqual((s, list(d["people"].values())), (200, [self.SPOT]))
         pid = next(iter(d["people"]))
@@ -835,7 +840,7 @@ class Post(Base):
             self.assertEqual(self.call("POST", route, {"id": pid}, boss, {"Origin": "https://evil.example"})[0], 403)
         self.assertEqual(self.post(None)[0], 401)
         self.assertEqual(len(self.posts(boss)), 1)
-        self.assertEqual(self.call("POST", "/here", self.HERE, b)[1], {"people": {}, "mail": True})   # 中身も数も入らない
+        self.assertEqual(self.call("POST", "/here", self.HERE, b)[1], dict(HERE_NEWS(), people={}, mail=True))   # 中身も数も入らない
         self.assertNotIn(self.SECRET, json.dumps(self.log(b), ensure_ascii=False))
         self.assertNotIn("mail", self.log(b))
         self.assertEqual(self.post(b)[0], 200)                       # ほかの人と同じ文でも、同じだとは教えない
@@ -1010,7 +1015,7 @@ class Panel(Base):
 
     def test_others_go_on(self):
         self.pause()
-        self.assertEqual(self.call("POST", "/here", self.HERE, self.m)[:2], (200, {"people": {}, "mail": False}))
+        self.assertEqual(self.call("POST", "/here", self.HERE, self.m)[:2], (200, dict(HERE_NEWS(), people={})))
         self.assertEqual(self.call("POST", "/post", {"text": "停止中の提案"}, self.m)[0], 200)
         self.assertIs(self.call("POST", "/here", self.HERE, self.m)[1]["mail"], True)
         self.assertEqual(self.call("POST", "/board", {}, self.m)[0], 200)
@@ -1188,6 +1193,121 @@ class ChatTest(Base):
             self.assertNotIn("chat", call("GET", "/log?after=0")[1])
             self.assertEqual([call("GET", f"/log?after=0&chat=0&me={me}")[1]["chat"]["items"][0].get("mine") for me in ("x1", "x2")], [True, None])
         finally: p.kill(); p.wait()
+
+
+class JukeTest(Base):
+    """みんなで聞く曲。"""
+    SPOT = "35,120,-340,90,7w"
+
+    def setUp(self):
+        super().setUp()
+        self.a, self.m, self.n = self.join(self.sec["admin"]), self.join(), self.join()
+
+    def juke(self, token, id="asa", **more): return self.call("POST", "/juke", dict(id=id, **more), token)
+    def here(self, token, spot=SPOT, tab="aaaaaaaaaa"): return self.call("POST", "/here", {"tab": tab, "s": spot}, token)[1]["juke"]
+
+    def test_play_change_stop(self):
+        off = self.here(self.n)
+        self.assertEqual((set(off), off["id"]), ({"n", "id"}, ""))
+        s, d, _ = self.juke(self.m)
+        self.assertEqual((s, set(d), d["juke"]["id"], d["juke"]["s"]), (200, {"juke"}, "asa", 0))
+        one = d["juke"]["n"]
+        self.assertRegex(one, r"^[0-9a-f]{10}$"); self.assertNotEqual(one, off["n"])
+        CLOCK[0] += 12.5
+        self.assertEqual(self.here(self.n), {"n": one, "id": "asa", "s": 12.5})
+        self.assertEqual(self.here(self.a, ""), self.here(self.n))   # 見ているだけの人にも、同じ所が届く
+        two = self.juke(self.n, "yoru-2")[1]["juke"]                 # ほかの人が変えられる
+        self.assertEqual((two["id"], two["s"], two["n"] != one), ("yoru-2", 0, True))
+        again = self.juke(self.n, "yoru-2")[1]["juke"]               # 同じ曲でも、番号が変わって頭から
+        self.assertNotEqual(again["n"], two["n"])
+        end = self.juke(self.a, "", n=again["n"])[1]["juke"]         # かけた人でなくても止められる
+        self.assertEqual((set(end), end["id"], end["n"] not in (one, two["n"], again["n"], off["n"])), ({"n", "id"}, "", True))
+        self.assertEqual(self.here(self.m), end)
+        self.assertEqual(self.juke(self.m, "", n=end["n"])[:2], (200, {"juke": end}))   # 止まっている時に止めても、変わらない
+
+    def test_old_number_does_not_stop(self):
+        one = self.juke(self.m)[1]["juke"]["n"]
+        two = self.juke(self.n, "yoru")[1]["juke"]
+        for n in (one, "", "x" * 50): self.assertEqual(self.juke(self.m, "", n=n)[:2], (200, {"juke": two}))
+        self.assertEqual(self.here(self.m), two)
+
+    def test_bad_input(self):
+        before = self.here(self.m)
+        for body in ({}, {"id": None}, {"id": 1}, {"id": ["asa"]}, {"id": "Asa"}, {"id": "a" * 21}, {"id": "asa\n"}, {"id": "あさ"}, {"id": "a_b"}, {"id": "../a"}, {"id": "<b>"}, {"id": " "},
+                     {"id": ""}, {"id": "", "n": None}, {"id": "", "n": 1}):
+            self.assertEqual(self.call("POST", "/juke", body, self.m)[0], 400, body)
+        self.assertEqual(self.here(self.m), before)
+        self.assertEqual(self.juke(self.m, "a" * 20)[0], 200)        # 形の違うものは、回数に数えない
+
+    def test_needs_pass(self):
+        for token in (None, "v1.x.y"): self.assertEqual(self.juke(token)[0], 401)
+        self.assertEqual(self.call("GET", "/juke", token=self.m)[0], 405)
+        self.assertEqual(self.call("POST", "/juke", {"id": "asa"}, self.m, {"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.call("OPTIONS", "/juke")[0], 204)      # 部屋のページからは呼べる
+        self.assertEqual(self.here(self.m)["id"], "")
+
+    def test_blocked(self):
+        one = self.juke(self.n)[1]["juke"]
+        mid = self.call("POST", "/chat", {"name": "a", "text": "やあ"}, self.m)[1]["id"]
+        self.assertEqual(self.call("POST", "/admin/block", {"id": mid}, self.a)[0], 200)
+        self.assertEqual((self.juke(self.m, "yoru")[0], self.juke(self.m, "", n=one["n"])[0]), (403, 403))
+        self.assertEqual(self.here(self.m), one)                     # 聞くことはできる
+        self.assertEqual(self.juke(self.n, "yoru")[0], 200)
+
+    def test_limits(self):
+        for _ in range(10): self.assertEqual(self.juke(self.m)[0], 200)
+        now = self.here(self.n)
+        s, d, _ = self.juke(self.m, "", n=now["n"])                  # 止めるのも、同じ回数に数える
+        self.assertEqual(s, 429); self.assertIn("1分", d["error"])
+        self.assertEqual(self.here(self.n), now)
+        for t in (self.n, self.a):
+            for _ in range(10): self.assertEqual(self.juke(t)[0], 200)
+        late = self.join()
+        self.assertEqual(self.juke(late)[0], 429)                    # 全体で30回
+        CLOCK[0] += 61
+        self.assertEqual((self.juke(late)[0], self.juke(self.m)[0]), (200, 200))
+
+    def test_nobody_left(self):
+        n = self.juke(self.m)[1]["juke"]["n"]
+        for _ in range(20): CLOCK[0] += 10; self.assertEqual(self.here(self.m)["n"], n)   # だれかがいる間は続く
+        self.assertEqual(self.here(self.m)["s"], 200)
+        for _ in range(5): CLOCK[0] += 10; self.assertEqual(self.here(self.n, "")["n"], n)   # 見ているだけの人は数えない
+        CLOCK[0] += 9.9; self.assertEqual(self.here(self.n, "")["n"], n)
+        CLOCK[0] += 0.2; d = self.here(self.m)                       # 60秒たってから戻った人には、止まっている
+        self.assertEqual((d["id"], d["n"] != n), ("", True))
+        self.assertEqual(self.here(self.n), d)
+        n = self.juke(self.m)[1]["juke"]["n"]                        # 1人もいないまま、止める・かけるをしても同じ
+        CLOCK[0] += 61; d = self.juke(self.n, "", n=n)[1]["juke"]
+        self.assertEqual((d["id"], d["n"] != n), ("", True))
+
+    def test_restart(self):
+        old = self.juke(self.m)[1]["juke"]["n"]
+        server.reset()
+        d = self.here(self.m)
+        self.assertEqual((d["id"], d["n"] != old), ("", True))
+        new = self.juke(self.m)[1]["juke"]
+        self.assertEqual(self.juke(self.n, "", n=old)[1]["juke"], new)   # 動かし直す前の番号では止まらない
+
+    def test_night_and_pauses(self):
+        self.call("POST", "/admin/pause", {"on": True}, self.a); self.call("POST", "/admin/chat", {"on": False}, self.a)
+        self.assertEqual(self.juke(self.m)[0], 200)
+        CLOCK[0] = at(23, 30)
+        d = self.juke(self.m, "yoru")[1]["juke"]
+        server.ROOM.sweep()
+        self.assertEqual((self.here(self.n), MOCK["calls"]), (d, 0))
+
+    def test_keeps_no_names(self):
+        """だれがかけたかは、返事にもファイルにも残さず、曲と一緒に覚えもしない。"""
+        files = {p.name for p in PATH.parent.iterdir()}
+        self.juke(self.m)
+        who = server.read_pass(server.SECRETS.get(), self.m)["i"]
+        self.assertNotIn(who, json.dumps(self.call("POST", "/here", {"tab": "b" * 10, "s": ""}, self.a)[1]))
+        self.assertNotIn(who, [server.JUKE.id, server.JUKE.n])
+        self.assertEqual({p.name for p in PATH.parent.iterdir()}, files)
+
+    def test_clock_goes_back(self):
+        self.juke(self.m); CLOCK[0] -= 30
+        self.assertEqual((self.here(self.n)["id"], self.here(self.n)["s"]), ("asa", 0))
 
 
 class BoardTest(Base):
