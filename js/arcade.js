@@ -3,6 +3,7 @@ import { loadModel, buildGrid } from './room.js';
 import { Details } from './details.js';
 import { PLAZA } from './online.js';
 import { ArcadePlay, playUrl } from './arcade-play.js';
+import { cue } from './motion.js';
 
 // ゲートの先の空間（ネオンのゲームセンター街の広場）。部屋のデータのあとに、main.js が読み込む
 const CENTER = PLAZA;
@@ -14,8 +15,13 @@ const ROOM_BG = 0xd9d5cc;
 const PLAZA_BG = 0x090b1d;
 const FONT = '"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif';
 
-const WARP_TOTAL = 2.0;        // 移動の演出の合計秒数
+const WARP_TOTAL = 1.3;        // 移動の演出の合計秒数。過ぎたら歩ける
 const WARP_COVER = 0.6;        // 画面を光で覆い切るまでの秒数
+const WARP_OPEN = 0.55;        // 光のまん中が開いて、先の景色が見えるまでの秒数
+const BACK_TOTAL = 0.9, BACK_COVER = 0.4;   // 部屋へ帰るとき（短く）
+const LIGHTS_WAIT = 0.25;      // 広場に着いてから、店の明かりがつき始めるまでの秒数
+const LIGHTS_STEP = 0.085;     // 店が1軒ずつ、手前から前へつく間かく（秒）。左右で11回
+const LIGHTS_HERO = 1.0, LIGHTS_END = 1.3;  // 大看板がつき始める時刻と、全部つき終わる時刻（秒）
 const WARP_CALM_TOTAL = 0.42;  // 動きを減らす設定のときの短いフェード
 const WARP_CALM_COVER = 0.2;
 const PORTAL_WAIT = 80;        // 渦だけが動いているときの描画間隔（ms）
@@ -25,6 +31,7 @@ const GATE_SHUT = 2.4;         // 閉じるときの速さ（開くときの何�
 const GATE_CALM = 0.2;         // 動きを減らす設定のときの、短いフェードの秒数
 const ROOM_GATE = { z: -0.025, depth: 0.96, x: 0.09 };   // 部屋のゲートの裏の位置、奥行き、通れる所の中心（m）
 const PLAY_NEAR = 2.6, PLAY_FACE = 0.7;   // 遊べるゲートの「遊ぶ」ボタンを出す距離（m）と、正面を向いている度合い
+const CAB_NEAR = 1.9, CAB_DIM = 0.55, CAB_TIME = 0.25;   // 広場の筐体の画面が明るくなる距離（m）、ふだんの明るさ、秒数
 const CARD_CLEAR = 1.2;        // 入れるゲートの正面でこの距離（m）以内は説明カードを消す
 
 const fitText = (g, text, size, max, weight = 900) => {
@@ -71,6 +78,34 @@ function mergeGeometries(list) {
   return merged;
 }
 
+// 広場の明かり。lit.value は、つき始めてからの秒数（ふだんは全部ついた値）。1つずつ、一瞬ちらっとしてつく
+const LIT = 99;
+const flick = x => (x <= 0 ? 0 : x < 0.05 ? 0.7 : x < 0.11 ? 0.35 : 0.35 + 0.65 * THREE.MathUtils.smoothstep(x, 0.11, 0.25));
+// 広場の中心から見た位置（x, z）の店がつく時刻。戻るゲートのわきが最初で、正面が最後
+const lightAt = (x, z) => (10 - Math.floor(Math.abs(Math.atan2(x, -z)) / (Math.PI / 10) + 0.5)) * LIGHTS_STEP;
+// off：消えているときの明るさ。flow：店ごとではなく、床の光がなめらかに前へ流れる
+function lightUp(material, lit, off, flow = false) {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uLit = lit;
+    shader.vertexShader = 'varying vec2 vPlaza;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 spot = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        spot = instanceMatrix * spot;
+      #endif
+      vPlaza = (modelMatrix * spot).xz - vec2(${CENTER.x.toFixed(2)}, ${CENTER.z.toFixed(2)});`);
+    shader.fragmentShader = 'varying vec2 vPlaza;\nuniform float uLit;\n' + shader.fragmentShader.replace('#include <alphatest_fragment>', `
+      if (uLit < 9.0) {
+        ${flow ? `float on = smoothstep(0.0, 0.3, uLit - (1.0 - vPlaza.y / ${GATE_R.toFixed(1)}) * 0.45);`
+    : `float x = uLit - (10.0 - floor(abs(atan(vPlaza.x, -vPlaza.y)) / 0.31415927 + 0.5)) * ${LIGHTS_STEP};
+        float on = x <= 0.0 ? 0.0 : x < 0.05 ? 0.7 : x < 0.11 ? 0.35 : 0.35 + 0.65 * smoothstep(0.11, 0.25, x);`}
+        diffuseColor.rgb *= mix(${off.toFixed(2)}, 1.0, on);
+      }
+      #include <alphatest_fragment>`);
+  };
+  material.customProgramCacheKey = () => `plaza-${flow}-${off}`;
+  return material;
+}
+
 // 加算合成用のやわらかいネオングロー板テクスチャ
 function makeGlowTexture() {
   return makeCanvasTexture(128, 128, (g, W, H) => {
@@ -114,6 +149,7 @@ function makeGateSignPlate(text, { active, accent }) {
     new THREE.MeshBasicMaterial({ map: tex })
   );
   mesh.position.set(0, 1.808, 0.55);
+  mesh.userData.plate = true;
   return mesh;
 }
 
@@ -511,6 +547,7 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
     new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide })
   );
   sky.position.set(CENTER.x, 10.5, CENTER.z);
+  const lit = { value: LIT };            // 店と床の明かり（lightUp）
   group.add(sky);
 
   // 星の点（1ドローコール）
@@ -530,7 +567,7 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
   // 2. 地面（直径 24m + 縁まで 26.4m）
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(PLAZA_R * 1.1, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: makeFloorTexture() })
+    lightUp(new THREE.MeshBasicMaterial({ map: makeFloorTexture() }), lit, 0.3, true)
   );
   floor.position.set(CENTER.x, 0, CENTER.z);
   group.add(floor);
@@ -548,6 +585,7 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
     })
   );
   beam.position.set(CENTER.x, 0.012, CENTER.z - 0.3);
+  lightUp(beam.material, lit, 0, true);
   group.add(beam);
 
   // 3. 広場を隙間なく囲む店の並び（20棟、半径 12.1m、幅 4.3m で完全に隙間ゼロ）
@@ -639,11 +677,11 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
 
   group.add(
     new THREE.Mesh(mergeGeometries(wallGeos), new THREE.MeshBasicMaterial({ color: 0x0f1229 })),
-    new THREE.Mesh(mergeGeometries(facadeGeos), new THREE.MeshBasicMaterial({ map: makeShopFacadeTexture() })),
+    new THREE.Mesh(mergeGeometries(facadeGeos), lightUp(new THREE.MeshBasicMaterial({ map: makeShopFacadeTexture() }), lit, 0.1)),
     new THREE.Mesh(mergeGeometries(awningGeos), new THREE.MeshBasicMaterial({ color: 0x251a4a })),
-    new THREE.Mesh(mergeGeometries(stripCyanGeos), new THREE.MeshBasicMaterial({ color: 0x4df7ff })),
-    new THREE.Mesh(mergeGeometries(stripPinkGeos), new THREE.MeshBasicMaterial({ color: 0xff52d8 })),
-    new THREE.Mesh(mergeGeometries(signGeos), new THREE.MeshBasicMaterial({ map: makeNeonSignAtlas(data.neonWords || ['ARCADE', 'ゲーム']) }))
+    new THREE.Mesh(mergeGeometries(stripCyanGeos), lightUp(new THREE.MeshBasicMaterial({ color: 0x4df7ff }), lit, 0.1)),
+    new THREE.Mesh(mergeGeometries(stripPinkGeos), lightUp(new THREE.MeshBasicMaterial({ color: 0xff52d8 }), lit, 0.1)),
+    new THREE.Mesh(mergeGeometries(signGeos), lightUp(new THREE.MeshBasicMaterial({ map: makeNeonSignAtlas(data.neonWords || ['ARCADE', 'ゲーム']) }), lit, 0.1))
   );
 
   // 全看板の加算合成グローを1つの InstancedMesh で描画
@@ -662,6 +700,7 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
     glowInst.setMatrixAt(idx, mat);
     glowInst.setColorAt(idx, glowColors[idx]);
   });
+  lightUp(glowInst.material, lit, 0);
   glowInst.instanceMatrix.needsUpdate = true;
   if (glowInst.instanceColor) glowInst.instanceColor.needsUpdate = true;
   group.add(glowInst);
@@ -684,6 +723,8 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
 
   const bodyCols = [0x1c1a3c, 0x16223d, 0x26163a, 0x142636];
   const marqueeCols = [0xff52db, 0x46f2ff, 0xffd15c, 0x6dffb3, 0xb462ff];
+  for (const o of [cabScreen, cabMarquee, cabTrimL, cabTrimR]) lightUp(o.material, lit, 0.1);
+  const cabs = { mesh: cabScreen, list: [] };   // 近づくと画面が明るくなる筐体（Arcade.stepCabinets）
   const solidMat = new THREE.MeshBasicMaterial();
   const baseMat = new THREE.Matrix4(), localMat = new THREE.Matrix4(), tmpMat = new THREE.Matrix4();
 
@@ -704,7 +745,8 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
     };
 
     setPart(cabBody, 0, 0.86, 0, 0, bodyCols[idx % bodyCols.length]);
-    setPart(cabScreen, 0, 1.18, 0.39, -0.18, null);
+    setPart(cabScreen, 0, 1.18, 0.39, -0.18, new THREE.Color().setScalar(CAB_DIM));
+    cabs.list.push({ x, z, t: 0 });
     setPart(cabMarquee, 0, 1.57, 0.39, 0, marqueeCols[idx % marqueeCols.length]);
     setPart(cabDeck, 0, 0.86, 0.44, 0.18, null);
     const tc = marqueeCols[(idx + 1) % marqueeCols.length];
@@ -825,7 +867,13 @@ function buildPlaza({ world, data, template, room, camera, calm, say }) {
   // 広場用の説明カード
   const details = new Details({ world, furniture: gateMap, info: plazaInfo, camera, calm, say });
 
-  return { group, plazaRoom, plazaGrid, returnGate, playGates, gateMap, details };
+  // 大看板と、ゲートの文字板。1枚ずつ別の材質なので、明るさを js で変える
+  const signs = [{ ink: hero.children[1].material, at: LIGHTS_HERO }, { ink: hero.children[2].material, at: LIGHTS_HERO }];
+  for (const gate of gateMap.values()) gate.traverse(o => { if (o.userData.plate) signs.push({ ink: o.material, at: lightAt(gate.position.x - CENTER.x, gate.position.z - CENTER.z) }); });
+  for (const s of signs) s.full = s.ink.color.clone();
+  const setLights = t => { lit.value = t; for (const s of signs) s.ink.color.copy(s.full).multiplyScalar(0.06 + 0.94 * flick(t - s.at)); };
+
+  return { group, plazaRoom, plazaGrid, returnGate, playGates, gateMap, details, cabs, setLights };
 }
 
 // ゲートのローカル座標（x, z）を得る。zOffset は看板メッシュの原点からゲート背面までの差
@@ -904,6 +952,10 @@ class RoomGate {
     this.beam = new THREE.Mesh(plane, flat({ color: 0xe9fdff }));
     this.window = new THREE.Mesh(plane, flat({ map: makeWindowTexture() }));
     for (const [o, order] of [[this.window, 6], [this.beam, 7]]) { o.position.set(0, 0.95, 0.215); o.renderOrder = order; model.add(o); }
+    // カーペットにこぼれる光
+    this.spill = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.5).rotateX(-Math.PI / 2), flat({ map: makeGlowTexture(), color: 0x86dcff, blending: THREE.AdditiveBlending }));
+    this.spill.position.set(ROOM_GATE.x, 0.014, 0.95);
+    model.add(this.spill);
     this.show();
   }
 
@@ -960,6 +1012,8 @@ class RoomGate {
     ink(lines, this.run.value > 0 ? 1 : 0);
     ink(portal, ramp(0.55, 0.8));
     ink(sign, ramp(0.86, 1.0));
+    ink(this.spill, ramp(0.55, 1.1) * 0.5);
+    if (calm !== null) this.spill.material.opacity *= 0.5;
     ink(pad, ramp(1.02, GATE_TIME));
   }
 }
@@ -994,6 +1048,8 @@ export function blockRoomGate(grid, sign) {
   grid.finish();
   return grid;
 }
+
+const CAB_INK = new THREE.Color();
 
 export class Arcade {
   static async load({ data, furniture }) {
@@ -1055,6 +1111,8 @@ export class Arcade {
     this.plazaGrid = null;
     this.returnGate = null;
     this.warpEl = document.getElementById('warp');
+    this.hoops = Array.from({ length: 4 }, () => this.warpEl?.appendChild(document.createElement('i')));   // くぐるときに、手前へ通りすぎる光の枠
+    this.lights = Infinity;        // 広場の明かりがつき始めてからの秒数。Infinity はつき終わり
   }
 
   // Walker・Sway・Details などが揃った後に広場と移動ハンドラをつなぐ
@@ -1071,6 +1129,17 @@ export class Arcade {
     });
     Object.assign(this, built);
     if (this.playGates.length) this.play = new ArcadePlay({ controls: ctx.controls, onLeave: (game, played) => this.leavePlay(game, played) });
+  }
+
+  // 初めて広場に入るときに引っかからないよう、部屋にいるあいだに、絵と描き方を1つずつ間をあけて用意しておく
+  async warm(renderer) {
+    const { world, camera } = this.ctx, maps = new Set(), rest = () => new Promise(done => setTimeout(done, 60));
+    for (const root of [this.group, ...this.gateMap.values()]) {
+      root.traverse(o => { for (const m of [o.material].flat()) if (m?.map) maps.add(m.map); });
+      await renderer.compileAsync(root, camera, world);
+      await rest();
+    }
+    for (const map of maps) { if (this.inPlaza) return; renderer.initTexture(map); await rest(); }
   }
 
   // ゲームで遊んでいるあいだ true。部屋は描かない（main.js）
@@ -1147,19 +1216,35 @@ export class Arcade {
     this.warping = true;
     controls.release();
     controls.enabled = false;
-    const total = calm.matches ? WARP_CALM_TOTAL : WARP_TOTAL;
-    const cover = calm.matches ? WARP_CALM_COVER : WARP_COVER;
-    this.warp = { toPlaza, t: 0, total, cover, swapped: false };
-    this.renderWarp(0, 0);
+    const total = calm.matches ? WARP_CALM_TOTAL : toPlaza ? WARP_TOTAL : BACK_TOTAL;
+    const cover = calm.matches ? WARP_CALM_COVER : toPlaza ? WARP_COVER : BACK_COVER;
+    this.warp = { toPlaza, t: 0, total, cover, swapped: false, calm: calm.matches };
+    // 光は、画面の中で渦が見えている所から広がる
+    const gate = toPlaza ? this.sign : this.returnGate, at = new THREE.Vector3(gate.position.x, 0.95, gate.position.z).project(this.ctx.camera), side = v => Math.max(15, Math.min(85, v));
+    const seen = at.z < 1 && Math.abs(at.x) < 3;
+    this.warpEl?.style.setProperty('--x', `${seen ? side(50 + at.x * 50) : 50}%`);
+    this.warpEl?.style.setProperty('--y', `${seen ? side(50 - at.y * 50) : 50}%`);
+    this.renderWarp();
     wake();
   }
 
-  renderWarp(alpha, phase) {
-    const el = this.warpEl;
+  // 光の面。前半は渦の所から丸く広がり、後半はまん中が開いて先の景色が見える
+  renderWarp() {
+    const el = this.warpEl, w = this.warp;
     if (!el) return;
-    el.hidden = alpha <= 0.001;
-    el.style.opacity = alpha.toFixed(4);
-    el.style.setProperty('--p', phase.toFixed(4));
+    el.hidden = !w;
+    if (!w) return;
+    const { smoothstep } = THREE.MathUtils, rush = (u, k = 3) => (Math.exp(k * Math.min(1, u)) - 1) / (Math.exp(k) - 1);   // 近づくほど速く大きくなる
+    el.classList.toggle('calm', w.calm);
+    if (w.calm) { el.style.opacity = (w.swapped ? 1 - smoothstep(w.t, w.cover, w.total) : smoothstep(w.t, 0, w.cover)).toFixed(3); return; }
+    el.classList.toggle('open', w.swapped);
+    el.style.opacity = w.swapped ? 1 : smoothstep(w.t, 0, 0.12).toFixed(3);
+    el.style.setProperty('--r', `${((w.swapped ? rush((w.t - w.cover) / Math.min(WARP_OPEN, w.total - w.cover), 1.4) : 0.06 + 0.94 * rush(w.t / w.cover)) * 150).toFixed(2)}vmax`);
+    this.hoops.forEach((hoop, i) => {
+      const q = (w.t / w.cover * WARP_COVER - i * 0.12) / 0.26, on = q > 0 && q < 1;
+      hoop.style.opacity = on ? Math.min(1, q * 4, (1 - q) * 3).toFixed(3) : 0;
+      if (on) hoop.style.transform = `translate(-50%,-50%) scale(${(0.12 * Math.exp(3.4 * q)).toFixed(4)})`;
+    });
   }
 
   swapWorld(toPlaza) {
@@ -1175,6 +1260,7 @@ export class Arcade {
       walker.place(this.arrivalSpot());
       world.background.setHex(PLAZA_BG);
       page.add('in-arcade');
+      if (!this.warp?.calm) { this.lights = -LIGHTS_WAIT; this.setLights(this.lights); }
     } else {
       walker.grid = getRoomGrid();
       walker.room = room;
@@ -1182,8 +1268,37 @@ export class Arcade {
       this.roomGate.snap(true);   // 開いた状態のゲートから出てくる
       world.background.setHex(ROOM_BG);
       page.remove('in-arcade');
+      this.lights = Infinity;
+      this.setLights(LIT);
     }
     onSwap(toPlaza);
+  }
+
+  // 広場の明かりを、手前から順につける。つき終わるまで true
+  stepLights(dt) {
+    if (this.lights === Infinity) return false;
+    const was = this.lights;
+    this.lights += dt;
+    if (was < 0 && this.lights >= 0) cue('plaza-lights', this.returnGate.position);
+    if (this.lights >= LIGHTS_END) this.lights = Infinity;
+    this.setLights(this.lights === Infinity ? LIT : this.lights);
+    return true;
+  }
+
+  // 広場の筐体。いちばん近い1台だけ、画面が明るくなる
+  stepCabinets(dt, eye) {
+    let near = null, best = CAB_NEAR, busy = false;
+    for (const c of this.cabs.list) { const d = Math.hypot(c.x - eye.x, c.z - eye.z); if (d < best) { best = d; near = c; } }
+    this.cabs.list.forEach((c, i) => {
+      const goal = c === near ? 1 : 0;
+      if (goal && !c.on) cue('cabinet-on', c, { key: i });
+      c.on = !!goal;
+      if (c.t === goal) return;
+      c.t = this.ctx.calm.matches ? goal : goal ? Math.min(1, c.t + dt / CAB_TIME) : Math.max(0, c.t - dt / CAB_TIME);
+      this.cabs.mesh.setColorAt(i, CAB_INK.setScalar(CAB_DIM + (goal ? flick(c.t * 0.25) : c.t) * (1.15 - CAB_DIM)));
+      this.cabs.mesh.instanceColor.needsUpdate = busy = true;
+    });
+    return busy;
   }
 
   // 毎フレーム呼ばれる。{ busy, wait } を返す
@@ -1210,13 +1325,10 @@ export class Arcade {
         this.warping = false;
         this.warp = null;
         this.cooldown = 0.5;
-        this.renderWarp(0, 0);
+        this.renderWarp();
         this.ctx.onWarpEnd();
       } else {
-        const alpha = w.t < w.cover
-          ? THREE.MathUtils.smoothstep(w.t / w.cover, 0, 1)
-          : 1 - THREE.MathUtils.smoothstep((w.t - w.cover) / (w.total - w.cover), 0, 1);
-        this.renderWarp(alpha, w.t / w.total);
+        this.renderWarp();
         busy = true;
       }
     } else if (canWalk && this.cooldown <= 0) {
@@ -1231,6 +1343,7 @@ export class Arcade {
     }
 
     this.stepPlay(eye, this.inPlaza && canWalk && !this.warping);
+    if (this.inPlaza) { busy = this.stepLights(dt) || busy; busy = this.stepCabinets(dt, eye) || busy; }
 
     // 3. 渦テクスチャの回転（prefers-reduced-motion では回さない）
     let wait = 0;

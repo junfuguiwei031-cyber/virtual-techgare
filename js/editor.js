@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { readItems, applyItems, setHeight } from './layout.js';
+import { sfx, sfxOf } from './sound.js';
 
 const GROUPS = [['sign', '情報の目印（仮）'], ['chair', 'いす'], ['desk', '机'], ['shelf', '収納'], ['board', 'ボード・画面'], ['other', 'その他'], ['cord', '天井コード']];
 const $ = id => document.getElementById(id);
@@ -227,6 +228,7 @@ export class Editor {
     if (!from.length) return;
     to.push(JSON.stringify(readItems(this.furniture)));
     applyItems(this.furniture, JSON.parse(from.pop()));
+    sfx('undo');
     if (this.selected && !this.selected.visible) this.selected = null;
     this.refresh();
   }
@@ -235,11 +237,12 @@ export class Editor {
 
   rotate(angle) {
     const f = this.selected;
+    if (f) sfx('turn');
     if (f) this.change(() => { const o = this.center(f); f.rotation.y = turn(f.rotation.y + angle); this.moveTo(f, o); });
   }
-  lift(way) { const f = this.selected; if (f && !f.userData.fixed) this.change(() => this.raise(f, way)); }
-  stow(f = this.selected) { if (f) { this.change(() => { f.visible = false; if (this.selected === f) this.selected = null; }); } }
-  takeOut(f) { this.change(() => { f.visible = true; this.selected = f; }); }
+  lift(way) { const f = this.selected; if (f && !f.userData.fixed) { sfx('turn'); this.change(() => this.raise(f, way)); } }
+  stow(f = this.selected) { if (f) { sfx('stow'); this.change(() => { f.visible = false; if (this.selected === f) this.selected = null; }); } }
+  takeOut(f) { sfxOf('put', f); this.change(() => { f.visible = true; this.selected = f; }); }
 
   bindPointer() {
     const c = this.canvas;
@@ -263,6 +266,7 @@ export class Editor {
       const p = this.toWorld(e);
       if (drag.f) {
         if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+        if (!drag.moved) sfxOf('lift', drag.f);
         drag.moved = true;
         this.moveTo(drag.f, { x: p.x + drag.dx, z: p.z + drag.dz });
       } else if (this.view.zoom > 1) {
@@ -275,7 +279,7 @@ export class Editor {
     const up = e => {
       this.pointers.delete(e.pointerId);
       if (this.pointers.size < 2) pinch = null;
-      if (drag?.f && drag.moved) { this.remember(drag.before); this.refresh(); }
+      if (drag?.f && drag.moved) { sfxOf('put', drag.f); this.remember(drag.before); this.refresh(); }
       drag = null;
     };
     for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, up);
@@ -317,7 +321,7 @@ export class Editor {
     $('stow').onclick = () => this.stow();
     $('undo').onclick = () => this.undo();
     $('redo').onclick = () => this.redo();
-    $('revert').onclick = () => this.change(() => { applyItems(this.furniture, this.saved); this.selected = null; });
+    $('revert').onclick = () => this.change(() => { sfx('undo'); applyItems(this.furniture, this.saved); this.selected = null; });
     $('zoom-in').onclick = () => this.zoom(this.view.zoom * 1.4);
     $('zoom-out').onclick = () => this.zoom(this.view.zoom / 1.4);
     $('copy').onclick = async () => {

@@ -79,9 +79,10 @@ body{--y:calc(var(--b) + 4px);--high:74px}.touring{--y:calc(var(--b) + 80px)}.to
 /* 窓：作品と本 */
 #works,#board{border-radius:6px;box-shadow:0 18px 50px rgba(6,14,22,.5)}
 #works::backdrop,#board::backdrop{background:rgba(14,26,38,.62)}
-#works{opacity:0;transform:translateY(10px);transition:opacity .16s,transform .16s,overlay .16s allow-discrete,display .16s allow-discrete}
-#works[open]{opacity:1;transform:none;transition-duration:.24s;transition-timing-function:cubic-bezier(.2,.8,.3,1);grid-template-rows:12px minmax(0,1fr) auto}
-@starting-style{#works[open]{opacity:0;transform:translateY(26px)}}
+/* 窓は、上の布パネルの帯から紙がおりてくる。閉じる時はすぐ消える */
+#works{opacity:0;clip-path:inset(-10px -70px -80px);transition:opacity .14s,overlay .16s allow-discrete,display .16s allow-discrete}
+#works[open]{opacity:1;transition:clip-path .26s cubic-bezier(.25,.7,.25,1);grid-template-rows:12px minmax(0,1fr) auto}
+@starting-style{#works[open]{clip-path:inset(-10px -70px calc(100% - 12px))}}
 #works::before{content:"";flex:none;min-height:12px;grid-column:1/-1;background:var(--panels)}
 .works-stage{background:radial-gradient(ellipse 46% 9% at 50% 76%,rgba(22,34,46,.2),transparent),linear-gradient(#dfe7ec 0 66%,#c3ced6 66%)}
 .works-text{gap:12px}
@@ -120,7 +121,7 @@ body{--y:calc(var(--b) + 4px);--high:74px}.touring{--y:calc(var(--b) + 80px)}.to
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition-duration:.01s!important}
-  #works-bar{animation-name:show}#works{transform:none!important}
+  #works-bar{animation-name:show}
   @keyframes show{from{opacity:0}}
 }
 /* 用意ができるまで、名札も出さない */
@@ -146,9 +147,9 @@ body{--y:calc(var(--b) + 4px);--high:74px}.touring{--y:calc(var(--b) + 80px)}.to
 :root :is(#post-bar,#play-bar){padding:0;background:none;animation:hand .22s cubic-bezier(.2,.8,.3,1)}
 :root :is(#post-bar,#play-bar,#talk-dock,#post,#play-ask,#board,#admin,#talk-form,#talk-list,#play-top,#play-note,#place,#panel) button{--h:4px;border-radius:5px;background:var(--paper);color:var(--ink);font-weight:700;box-shadow:0 var(--h) 0 var(--side),0 calc(var(--h) + 1px) 6px rgba(12,24,36,.3);transition:transform .07s,box-shadow .07s}
 :root :is(#post-bar,#play-bar,#talk-dock,#post,#play-ask,#board,#admin,#talk-form,#talk-list,#play-top,#play-note,#place,#panel) button:active{transform:translateY(var(--h));box-shadow:0 0 0 var(--side),0 1px 2px rgba(12,24,36,.3)}
-:root :is(#post-bar button,#play-bar button,#talk-dock #talk-open,#post .post-send,#play-ask .play-go,#talk-form .talk-send,#admin .adm-main,#panel #save,#place #place-grab){--side:var(--go-side);background:var(--go);color:#fff}
-@media (hover:hover){:root :is(#post-bar button,#play-bar button,#talk-dock #talk-open,#post .post-send,#play-ask .play-go,#talk-form .talk-send,#admin .adm-main,#panel #save,#place #place-grab):hover{background:#28608f}}
-:root :is(#post,#talk-form,#admin) button:disabled,:root :is(#place,#panel) [aria-disabled=true]{--h:0px;opacity:.5}
+:root :is(#post-bar button,#play-bar button,#talk-dock #talk-open,#post .post-send,#play-ask .play-go,#talk-list .talk-send,#admin .adm-main,#panel #save,#place #place-grab){--side:var(--go-side);background:var(--go);color:#fff}
+@media (hover:hover){:root :is(#post-bar button,#play-bar button,#talk-dock #talk-open,#post .post-send,#play-ask .play-go,#talk-list .talk-send,#admin .adm-main,#panel #save,#place #place-grab):hover{background:#28608f}}
+:root :is(#post,#talk-list,#admin) button:disabled,:root :is(#place,#panel) [aria-disabled=true]{--h:0px;opacity:.5}
 :root :is(#post-bar,#play-bar) button{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 18px;font-size:16px}
 :root :is(#post-bar,#play-bar) kbd{margin-left:2px}
 #post-bar{--i:var(--i-post)}#play-bar{--i:var(--i-play)}#talk-open{--i:var(--i-talk)}#talk-list-btn{--i:var(--i-log)}#admin-open{--i:var(--i-panel)}
@@ -165,9 +166,9 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
 
 /* 窓：どれも室名札の形（上に布パネルの帯）。「閉じる」は右下 */
 :root :is(#post,#play-ask,#board,#admin,#talk-form,#talk-list,#join){border-radius:6px;background:var(--panels) 0 0/100% 12px no-repeat,var(--paper)}
-:root :is(#post,#play-ask,#board,#admin){box-shadow:0 18px 50px rgba(6,14,22,.5);opacity:0;transform:translateY(10px);transition:opacity .16s,transform .16s,overlay .16s allow-discrete,display .16s allow-discrete}
-:root :is(#post,#play-ask,#board,#admin)[open]{opacity:1;transform:none;transition-duration:.24s;transition-timing-function:cubic-bezier(.2,.8,.3,1)}
-@starting-style{:root :is(#post,#play-ask,#board,#admin)[open]{opacity:0;transform:translateY(26px)}}
+:root :is(#post,#play-ask,#board,#admin){box-shadow:0 18px 50px rgba(6,14,22,.5);opacity:0;clip-path:inset(-10px -70px -80px);transition:opacity .14s,overlay .16s allow-discrete,display .16s allow-discrete}
+:root :is(#post,#play-ask,#board,#admin)[open]{opacity:1;transition:clip-path .26s cubic-bezier(.25,.7,.25,1)}
+@starting-style{:root :is(#post,#play-ask,#board,#admin)[open]{clip-path:inset(-10px -70px calc(100% - 12px))}}
 :root :is(#post,#play-ask,#admin)::backdrop{background:rgba(14,26,38,.62)}
 :root :is(#talk-form,#talk-list){box-shadow:0 10px 30px rgba(6,14,22,.45)}
 :root :is(#talk-form,#talk-list):not([hidden]){animation:drop .2s cubic-bezier(.2,.8,.3,1)}
@@ -176,7 +177,7 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
 :root :is(.post-x,.talk-x,.adm-x){font-size:0!important}
 :root :is(.post-x,.talk-x,.adm-x)::after{content:"閉じる";font-size:15px;line-height:1.4}
 :root :is(.post-x,.talk-x,.adm-x,#board .board-close){width:auto!important;padding:0 20px!important}
-:root :is(#post textarea,#post input,#talk-form input,#admin input:not([type=radio]):not([type=checkbox]),#admin textarea,#admin select){border:2px solid var(--side);border-radius:5px;background:#fff;color:var(--ink)}
+:root :is(#post textarea,#post input,#talk-list input:not([type=radio]),#admin input:not([type=radio]):not([type=checkbox]),#admin textarea,#admin select){border:2px solid var(--side);border-radius:5px;background:#fff;color:var(--ink)}
 
 /* 掲示板とカレンダーの記事 */
 :root #board{padding:34px 26px 22px}
@@ -198,25 +199,16 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
 :root #post .post-row{order:9;gap:10px;margin-top:14px;padding-right:96px}
 :root #post .post-x{position:static;align-self:end;justify-self:end;min-height:48px}
 
-/* 会話の入力欄と一覧 */
-:root #talk-form{top:calc(var(--t) + 62px);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:24px 14px 16px}
-:root #talk-form[hidden]{display:none}
-:root #talk-form header{display:contents}
-:root #talk-form .talk-note{grid-column:1/-1;color:var(--go);font-size:14px}
-:root #talk-form .talk-name{grid-column:1/-1;gap:16px;margin:0}
-:root #talk-form .talk-row{grid-column:1/-1;gap:10px}
-:root #talk-form .talk-send{padding:0 22px}
-:root #talk-form .talk-fine{grid-column:1;order:5;margin:0}
-:root #talk-form .talk-x{grid-column:2;order:6;margin-top:4px}
-:root #talk-form :is(.talk-wait,.talk-echo){grid-column:1/-1;order:4;margin:0}
+/* chat の窓：上に会話の流れ、下に書く所。「閉じる」は右下 */
 :root #talk-list{top:calc(var(--t) + 62px);right:var(--r);bottom:calc(var(--y) + var(--dock,0px) + 4px);padding-top:12px}
-:root #talk-list header{display:contents}
-:root #talk-list h2{padding:10px 14px 2px;font-weight:900}
-:root #talk-list .talk-note{color:var(--go)}
-:root #talk-list .talk-x{order:9;align-self:flex-end;margin:10px 12px 14px}
+:root #talk-list h2{padding:10px 14px 8px;font-weight:900}
+:root #talk-write{border-top-color:var(--line)}
+:root .talk-dest label{background:var(--well)}:root .talk-dest label:has(:checked){background:var(--pick);color:var(--ink)}
+:root #talk-write .talk-send{padding:0 22px}
+:root #talk-write .talk-x{flex:none;min-height:44px}
 :root .talk-items{min-height:0;border-top-color:var(--line)}
 :root .talk-items li{border-radius:4px;background:var(--well)}
-:root .talk-items li.ai{background:#dbe7f1}:root .talk-items li.note{background:none}
+:root .talk-items li.mine{background:#fbf0d5}:root .talk-items li.ai{background:#dbe7f1}:root .talk-items li.note{background:none}
 
 /* 広場：始める前の確認と、ゲームの上の帯 */
 :root #play-ask{padding:34px 24px 26px}
@@ -266,13 +258,11 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
 .screen #join{padding-top:12px}
 
 @media (max-width:640px){
-  :root #talk-form{top:calc(var(--t) + 92px)}
   :root body.inside :is(#post-said,#talk-toast){top:calc(var(--t) + 92px)}:root :is(#post-said,#talk-toast){font-size:14px;text-wrap:balance}
   /* 管理する人は上のボタンが3つになり縦に並ぶので、会話の窓を開いているあいだは隠す */
   body:is(.talk-typing,:has(#talk-list:not([hidden]))):has(#admin-open:not([hidden])):has(#edit:not([hidden])) #tools{visibility:hidden}
   :root #talk-dock{gap:8px 6px}:root #talk-dock button{padding:0 11px}:root #talk-dock #talk-list-btn{justify-content:center}:root #talk-dock #talk-list-btn::before{display:none}
-  :root #talk-list{top:calc(var(--t) + 92px);bottom:calc(var(--b) + 140px)}
-  .touring #talk-list{bottom:calc(var(--y) + var(--dock,0px) + 4px)!important}
+  :root #talk-list{top:calc(var(--t) + 62px);bottom:var(--b);width:auto;left:var(--l)}
   :root #admin[open]{grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr)}
   :root #admin h2{padding:22px 16px 8px}
   :root #admin .adm-x{grid-area:4/1;margin:8px 14px max(14px,env(safe-area-inset-bottom))}
@@ -282,14 +272,10 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
 @media (orientation:landscape) and (max-height:500px) and (any-pointer:coarse){
   :root #talk-status{width:0;min-width:100%;max-width:none;font-size:12px;line-height:1.35}
   :root #talk-dock:has(#talk-open[hidden]) #talk-status{width:auto;min-width:0;max-width:220px}
-  :root #talk-form{top:max(6px,env(safe-area-inset-top));grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px;padding:18px 12px 10px}
-  :root #talk-form .talk-name{grid-area:1/1}:root #talk-form .talk-note{grid-area:1/2/2/4;font-size:12px}
-  :root #talk-form .talk-row{grid-area:2/1/3/4}
-  :root #talk-form .talk-fine{grid-column:1/3;grid-row:auto}:root #talk-form .talk-x{grid-column:3;grid-row:auto;margin-top:2px}
   .talk-typing :is(#modes,#people,#tools){visibility:hidden!important}
   :root #play-ask{padding:24px 20px 16px}:root #play-ask ul{margin-top:6px;font-size:15px;line-height:1.6}:root #play-ask .play-row{margin-top:12px}
   :root #talk-list{top:8px;bottom:8px}
-  :root #talk-list h2{padding:6px 12px 0}:root #talk-list .talk-x{margin:6px 10px 10px}
+  :root #talk-list h2{padding:4px 12px 2px;font-size:15px}:root #talk-write{gap:6px;padding:8px 12px 10px}
   :root #post{padding:20px 16px 14px}:root #post .post-row{margin-top:8px}:root #post .post-x{min-height:44px}
   :root #board{padding:26px 18px 16px}:root #board .board-close{margin-top:12px}
   :root #admin[open]{grid-template:auto minmax(0,1fr) auto/176px minmax(0,1fr)}
@@ -298,7 +284,6 @@ body:has(#talk-list:not([hidden])) #acts{visibility:hidden!important}
 }
 @media (prefers-reduced-motion:reduce){
   :root :is(#post-bar,#play-bar),:root :is(#talk-form,#talk-list):not([hidden]){animation-name:show}
-  :root :is(#post,#play-ask,#board,#admin){transform:none!important}
 }
 
 /* 丸い操作部：輪の外まで押し出すと走る */

@@ -9,12 +9,14 @@ import { Sway } from './sway.js';
 import { Details } from './details.js';
 import { streak } from './streak.js';
 import { Works } from './works.js';
+import { Motion } from './motion.js';
 import { Hologram, readActivities } from './hologram.js';
 import { People, KINDS, COLORS } from './people.js';
 import { Online, Bots, PLAZA } from './online.js';
 import { loadPass, door, send } from './pass.js';
 import { Post } from './post.js';
 import { connectLayout, readItems, applyItems } from './layout.js';
+import { sound } from './sound.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view'), page = document.body.classList;
@@ -87,7 +89,8 @@ async function start(kept = {}) {
 
   // 動きがあるときだけ描き、スマホの電池を節約する
   let running = false, last = 0, baseFov = 65, board = null, later = 0;
-  const draw = () => {
+  const draw = () => { motion.before(); paint(); motion.after(); };   // 持ち上げた家具などの見た目のずれは、描くあいだだけ付ける
+  const paint = () => {
     board?.follow();
     if (editor.top) { editor.look(); renderer.render(world, editor.camera); return; }
     const e = eyeNow();
@@ -129,6 +132,7 @@ async function start(kept = {}) {
     if (arcadeState.busy) busy = true;
     if (!tour.calm.matches) busy = sway.step(dt, tour.active ? tour.velocity : still) || busy;
     busy = details.step(dt) || busy;
+    busy = motion.step(dt, { editing: editor.active, held: hand.held }) || busy;
     if (mail) busy = mail.step(dt, calm.matches) || busy;
     if (arcade?.details) busy = arcade.details.step(dt) || busy;
     works.near(tour.active ? tour.eye : walker, tour.active && !leaving ? tour.current : null);
@@ -148,6 +152,7 @@ async function start(kept = {}) {
     if (!people.showMe && me.act) people.pose(me, 0, false);
     const wait = mascot ? mascot.step(now, tour.active ? tour.eye : walker, camera) : 0;
     draw();
+    sound.step();
     talk?.frame();
     if (busy || crowd === 2 || me.act) requestAnimationFrame(tick);
     else {
@@ -196,9 +201,10 @@ async function start(kept = {}) {
     furniture, canvas, camera, sign: 'sign_works', calm: tour.calm,
     ready, pause, locked: () => controls.locked, redraw: () => wake()
   });
+  const motion = new Motion({ world, furniture, sway, works, calm, details });
   works.open('works.json').then(() => wake()).catch(error => console.warn('works', error));
   // 提案ポスト。旗と鳥が付いたポストのときだけ、提案を書けるようにする
-  const post = mail ? new Post({ sign: furniture.get('sign_ideas_01'), ready, pause, sent: () => online?.soon?.(0) }) : null;
+  const post = mail ? new Post({ sign: furniture.get('sign_ideas_01'), ready, pause, sent: () => { online?.soon?.(0); motion.send(); wake(); } }) : null;
   // 活動の掲示板（真ん中の机のノートPCと、浮かぶ板）。「視点を選ぶ」では、部屋全体の次に並べる
   const desk = furniture.get('white_table_01');
   if (desk) {
@@ -366,6 +372,7 @@ async function start(kept = {}) {
     if (on) talk?.close();
     page.toggle('editing', on);
     sway.rest();
+    motion.rest();
     details.clear();
     board?.rest();
     if (on) setPlacing(true);
@@ -552,6 +559,7 @@ async function start(kept = {}) {
   page.toggle('screen', SCREEN);
   resize();
   board?.warm(renderer, world);
+  arcade?.warm(renderer).catch(error => console.warn('arcade warm', error));
   if (!inside()) gatePlace();
   let look = null;
   try { look = /^([0-5])([0-7])$/.exec(localStorage.getItem('techgare-look')); } catch { /* 読めないときは、でたらめに選ぶ */ }
@@ -575,7 +583,8 @@ async function start(kept = {}) {
     draft: editor.dirty ? readItems(furniture) : null,
     at: arcade?.inPlaza ? arcade.returnSpot() : { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch }
   }));
-  window.techgare = { setMail, people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, board, mascot, talk, arcade, get admin() { return admin; } };
+  window.techgare = { setMail, people, me, get online() { return online; }, gesture, walker, room, furniture, draw, wake, controls, renderer, world, camera, editor, tour, sway, details, works, motion, board, mascot, talk, arcade, get admin() { return admin; } };
+  sound.watch(window.techgare);
 
   connectLayout({
     onRemote(items) {

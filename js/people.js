@@ -120,7 +120,7 @@ export class People {
     this.clock = 0;
   }
 
-  make(kind, color) { return { kind, color, x: 0, z: 0, yaw: 0, y: 0, speed: 0, stride: 0, path: [], act: null, actAt: 0, seq: null, pop: 0, out: false, seed: Math.random() * 9 }; }
+  make(kind, color) { return { kind, color, x: 0, z: 0, yaw: 0, y: 0, speed: 0, stride: 0, path: [], act: null, actAt: 0, seq: null, pop: 0, out: false, lean: 0, tip: 0, was: 0, seed: Math.random() * 9 }; }
 
   get size() { let n = 0; for (const p of this.all.values()) if (!p.out) n++; return n; }
 
@@ -202,6 +202,16 @@ export class People {
     let y = Math.abs(Math.sin(p.stride)) * 0.045 * walk, squash = calm ? 0 : Math.sin(time * 2.3) * 0.012 * (1 - walk);
     let swing = Math.sin(p.stride) * 0.75 * walk, armL = -swing, armR = swing, outL = 0.2, outR = 0.2, tilt = calm ? 0 : Math.sin(time * 0.9) * 0.05, nod = 0, roll = Math.sin(p.stride) * 0.05 * walk, legs = 0;
     let busy = false;
+    // 体の重さ。歩き始めは前へ、止まる時は体だけが少し前へ残ってからもどる。走ると前かがみ
+    if (calm) p.lean = p.tip = 0;
+    else if (dt > 0) {
+      const want = THREE.MathUtils.smoothstep(p.speed, 1.9, 3) * 0.15, n = Math.ceil(dt * 60), h = dt / n;
+      p.tip += Math.min(1.5, Math.abs(p.speed - p.was)) * 0.75;
+      for (let i = 0; i < n; i++) { p.tip += ((want - p.lean) * 130 - p.tip * 11) * h; p.lean += p.tip * h; }
+      if (Math.abs(p.lean - want) + Math.abs(p.tip) * 0.1 > 0.004) busy = true; else { p.lean = want; p.tip = 0; }
+      squash -= Math.min(0.06, Math.abs(p.lean - want) * 0.5) * (1 - walk);
+    }
+    p.was = p.speed;
     const k = p.act ? (this.clock - p.actAt) / ACTS[p.act] : -1;
     if (k >= 1) p.act = null;
     else if (p.act) busy = true;
@@ -212,7 +222,7 @@ export class People {
       if (p.act === 'j') {
         if (k < 0.18) squash -= Math.sin(k / 0.18 * Math.PI / 2) * 0.2;
         else if (k < 0.8) { const q = (k - 0.18) / 0.62; y += 4 * q * (1 - q) * 0.52; squash += 0.1 * (1 - q) - 0.02; outL = outR = 0.2 + Math.sin(q * Math.PI) * 2.3; legs = Math.sin(q * Math.PI) * 0.5; }
-        else squash -= Math.sin((k - 0.8) / 0.2 * Math.PI) * 0.16;
+        else { const q = (k - 0.8) / 0.2; squash -= Math.sin(q * tau) * Math.exp(-2.2 * q) * 0.26; }   // 着地でつぶれ、少しのびてもどる
       }
       if (!p.burst && k > (p.act === 'j' ? 0.8 : 0.22)) {
         p.burst = true;
@@ -225,7 +235,7 @@ export class People {
     const hide = p === this.me ? THREE.MathUtils.smoothstep(near, 0.2, 0.45) : THREE.MathUtils.smoothstep(near, this.clear * 0.6, this.clear);   // 目の前に重なった人は消す
     const size = Math.max(0.001, (p.out ? p.pop : back(p.pop)) * hide * (p === this.me && this.all.size === 0 ? 1 : this.scale));
     const color = this.colors[p.color] || this.colors[0], n = this.torso.tint.count;
-    ROOT.compose(P.set(p.x, y, p.z), Q.setFromEuler(E.set(-walk * 0.06, p.yaw + Math.PI, roll)), S.set(size * (1 - squash * 0.6), size * (1 + squash), size * (1 - squash * 0.6)));
+    ROOT.compose(P.set(p.x, y, p.z), Q.setFromEuler(E.set(walk * 0.03 + p.lean, p.yaw + Math.PI, roll)), S.set(size * (1 - squash * 0.6), size * (1 + squash), size * (1 - squash * 0.6)));
     this.put(this.torso, color, 0, 0, 0, 0, 0, 0);
     this.put(this.heads[p.kind] || this.heads[0], color, 0, NECK + 0.235, 0, nod + walk * 0.05, 0, tilt - roll);
     this.put(this.arm, color, -0.158, SHOULDER, 0, armL, 0, -outL);

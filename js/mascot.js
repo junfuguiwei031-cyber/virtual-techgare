@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // 部屋の真ん中にいるマスコット（ものづくりの小さなロボット）。外の素材は使わず、形の組み合わせだけで作る。
 // state：'idle'（待つ）、'thinking'（考え中）、'talking'（話す）、'resting'（お休み中）
-const NOTICE = 4.5;               // この距離（m）より近い人のほうを向く
+const LEAVE = 3.5;                // 話しかけた人がこの距離（m）より離れたら、元の向きに戻る（もっと遠くから話しかけたときは、そこから1m）
 const BOUNCE = 1.6;               // 待つときに弾む周期（秒）
 const STAND = 0.4, STAND_R = 0.42; // 台の高さと半径（m）。手前の机ごしにも顔と体が見える高さ
 const HEIGHT = 1.21;              // ロボットの高さ（m）
@@ -152,6 +152,7 @@ export class Mascot {
     this.group = new THREE.Group();
     this.group.position.set(x, 0, z);
     this.turn = yaw;
+    this.until = 0; this.reach = 0;   // この時刻まで、話しかけた人のほうを向く。離れてよい距離
     world.add(this.group);
     this.group.add(shadow(STAND_R * 2.7, 0.012), stand());
     const f = this.figure = robot();
@@ -195,6 +196,9 @@ export class Mascot {
     f.bulb.material.color.setHex(s === 'resting' ? 0x6b6f7a : 0xffcc2e);
   }
 
+  // 話しかけた人（この画面の人）のほうを、until の時刻（performance.now のミリ秒）まで向く。0 なら元の向きに戻る
+  heed(until) { this.until = until; this.reach = 0; }
+
   // now：時刻（ミリ秒）、eye：見ている人の位置。次に描いてほしいまでのミリ秒を返す（0 ならもう描かなくてよい）
   step(now, eye, camera) {
     const dt = Math.min(0.1, (now - (this.last || now)) / 1000);
@@ -207,9 +211,11 @@ export class Mascot {
     this.clock += dt;
     const t = this.clock;
 
-    // 近くの人のほうへ、ゆっくり向きを変える
-    const dx = eye.x - this.x, dz = eye.z - this.z;
-    const goal = Math.hypot(dx, dz) < NOTICE ? Math.atan2(dx, dz) : this.home;
+    // 話しかけた人のほうへ、ゆっくり向きを変える。終わるか離れたら、元の向きに戻る
+    const dx = eye.x - this.x, dz = eye.z - this.z, far = Math.hypot(dx, dz);
+    if (this.until && !this.reach) this.reach = Math.max(LEAVE, far + 1);
+    if (this.until && (now >= this.until || far > this.reach)) this.until = 0;
+    const goal = this.until ? Math.atan2(dx, dz) : this.home;
     const diff = Math.atan2(Math.sin(goal - this.turn), Math.cos(goal - this.turn));
     this.turn += diff * (1 - Math.exp(-dt * (calm ? 12 : 4)));
     f.root.rotation.y = this.turn;
@@ -240,7 +246,7 @@ export class Mascot {
     // 考え中はアンテナの玉が点滅する
     if (s === 'thinking') f.bulb.material.color.setHex(calm || Math.sin(t * 8) > 0 ? 0xffcc2e : 0xfff4c2);
 
-    if (calm) return turning || blink > 0 || settling ? IDLE_WAIT : Math.max(IDLE_WAIT, (this.blinkAt - t) * 1000);   // 次のまばたきまで休む
+    if (calm) return turning || blink > 0 || settling ? IDLE_WAIT : Math.max(IDLE_WAIT, Math.min((this.blinkAt - t) * 1000, this.until ? this.until - now : Infinity));   // 次のまばたきまで休む
     if (s === 'talking' || s === 'thinking' || settling) return TALK_WAIT;
     if (s === 'resting') return REST_WAIT;
     return IDLE_WAIT;

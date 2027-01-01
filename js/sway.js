@@ -23,6 +23,7 @@ attribute vec4 _reachB;
 attribute vec4 _reachC;
 attribute vec4 _reachD;
 uniform vec3 uSway[4];
+uniform vec4 uPull;
 // 向き d の底の端までの長さ。22.5度ごとの値のうち、d をはさむ2つだけに重みが付く（far は反対側の4方向）
 float reach(vec2 d, vec4 x, vec4 z, vec4 near, vec4 far) {
   vec4 along = d.x * x + d.y * z, across = abs(d.y * x - d.x * z) * 2.41421356;
@@ -31,6 +32,12 @@ float reach(vec2 d, vec4 x, vec4 z, vec4 near, vec4 far) {
 `;
 const BODY = `
 #include <begin_vertex>
+// 1冊だけ、底の手前の角を支えに、手前（+x）へ傾ける（motion.js）
+if (uPull.w > 0.0 && distance(_pivot, uPull.xyz) < 0.004) {
+  vec2 foot = vec2(0.133, _pivot.y), arm = transformed.xy - foot;
+  float s = sin(uPull.w), c = cos(uPull.w);
+  transformed.xy = foot + vec2(arm.x * c + arm.y * s, arm.y * c - arm.x * s);
+}
 {
   vec3 push = transpose(mat3(modelMatrix)) * uSway[int(_sway.z * 127.0 / 32.0 + 0.5)];
   if (_sway.w > 0.5) push.z = abs(push.z);
@@ -81,6 +88,7 @@ export class Sway {
   constructor() {
     this.uniform = { value: PACE.map(() => new THREE.Vector3()) };
     this.parts = PACE.map(() => ({ at: new THREE.Vector3(), speed: new THREE.Vector3(), push: new THREE.Vector3(), clock: Infinity }));
+    this.pulled = { value: new THREE.Vector4(0, 0, 0, 0) };
     this.last = new THREE.Vector3();
     this.done = new Set();
   }
@@ -94,6 +102,7 @@ export class Sway {
         this.done.add(m);
         m.onBeforeCompile = shader => {
           shader.uniforms.uSway = this.uniform;
+          shader.uniforms.uPull = this.pulled;
           shader.vertexShader = HEAD + shader.vertexShader.replace('#include <begin_vertex>', BODY);
         };
         m.customProgramCacheKey = () => 'sway';
@@ -101,6 +110,9 @@ export class Sway {
       }
     });
   }
+
+  // 支点が pivot の物を angle（ラジアン）だけ手前へ傾ける
+  pull(pivot, angle) { this.pulled.value.set(pivot.x, pivot.y, pivot.z, angle); }
 
   // 飛んだ直後は、その速さのまま動いているものとして扱う。飛ぶ前の傾きは、新しい景色に持ちこまない
   jump(velocity) { this.rest(); this.last.copy(velocity); }

@@ -34,7 +34,7 @@ GitHub の `main` に反映した内容が、いつも同じ URL に出る。
 - `qr.svg`：`?screen`（大スクリーンに映す画面）に出す、参加用のQRコード
 - `js/mascot.js`：部屋の真ん中のマスコット（ロボット）。アドレスに `?mascot` を付けたときだけ出る
 - `js/post.js`：提案ポスト（近づくと「提案を書く」が出る。送った提案は会話のサーバーに置き、このリポジトリには入らない）
-- `js/talk.js`：マスコットとの会話（吹き出し、入力欄、会話の一覧、管理する人の道具）。招待リンク（`?mascot#join=…`）を開いた人だけが話せる。札がない人には会話の部品を出さず、通信もしない。ページを localhost か 127.0.0.1 で開いたときは、札がなくても試作（`mascot/server.py` を `TRIAL=1` で 8096）を使う。くわしくは `mascot/README.md`
+- `js/talk.js`：マスコットとの会話と、メンバー同士の chat（吹き出し、chat の窓）。招待リンク（`?mascot#join=…`）を開いた人だけが話せる。札がない人には会話の部品を出さず、通信もしない。ページを localhost か 127.0.0.1 で開いたときは、札がなくても試作（`mascot/server.py` を `TRIAL=1` で 8096）を使う。くわしくは `mascot/README.md`
 - `mascot/`：会話のサーバー（`server.py`）、招待の秘密を作る道具（`invite.py`）、その試験（`test_server.py`）
 - `js/arcade.js`、`arcade.json`、`models/mdl_game_hub_gate_v02.glb`（部屋のゲート）、`models/mdl_game_hub_gate_v01.glb`（広場のゲート）：ゲートの先のネオンのゲームセンター街の広場
 - `js/main.js`：全体をつなぐ部分

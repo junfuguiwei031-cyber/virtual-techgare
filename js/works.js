@@ -55,6 +55,7 @@ export class Works {
     this.queue = Promise.resolve();
     this.hits = [];
     this.close = false;
+    this.aimed = null;                         // 印か矢印が合っている作品の番号（本は 'books'）。motion.js が使う
   }
 
   async open(url) {
@@ -186,7 +187,11 @@ export class Works {
       else if (e.code === 'KeyF') { const hit = this.locked() ? this.pick(this.center()) : null; if (hit !== null || this.list.length) this.show(hit ?? 0); }
     });
     this.canvas.addEventListener('pointermove', e => {
-      if (e.pointerType === 'mouse' && !e.buttons && !this.locked()) this.canvas.style.cursor = this.close && this.pick(e) !== null ? 'pointer' : '';
+      if (e.pointerType !== 'mouse' || e.buttons || this.locked()) return;
+      const was = this.aimed;
+      this.aimed = this.pick(e);
+      this.canvas.style.cursor = this.aimed !== null ? 'pointer' : '';
+      if (this.aimed !== was) this.redraw();
     });
   }
 
@@ -195,7 +200,8 @@ export class Works {
 
   showAim() {
     this.aim.hidden = !this.close || !this.locked();
-    if (!this.aim.hidden) this.aim.classList.toggle('on', this.pick(this.center()) !== null);
+    if (!this.aim.hidden) this.aim.classList.toggle('on', (this.aimed = this.pick(this.center())) !== null);
+    else if (!this.close || !matchMedia('(hover:hover)').matches) this.aimed = this.pick(this.center());   // 指で歩くときは、画面の中央にある物
   }
 
   pick(e) {

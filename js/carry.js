@@ -2,6 +2,7 @@
 // 部屋からはみ出さない決まり、壁への付け方、元に戻す記録は、上からの図と同じもの（editor.js）を使う
 import * as THREE from 'three';
 import { readItems, setHeight } from './layout.js';
+import { sfx, sfxOf } from './sound.js';
 
 const STEP = Math.PI / 12;                 // 1回で回す角度（15°）
 const FAR = 4.5;                           // 持った家具を離せる、いちばん遠い距離（m）
@@ -151,6 +152,7 @@ export class Carry {
     this.slip = at ? { x: o.x - p.x - this.grip.x, y: f.position.y + this.middle(f) - p.y, z: o.z - p.z - this.grip.z } : { x: 0, y: 0, z: 0 };
     this.pose = { x: w.x, z: w.z, yaw: w.yaw, pitch: w.pitch };
     this.onLift();
+    sfxOf('lift', f);
     this.show();
     this.wake();
   }
@@ -186,11 +188,13 @@ export class Carry {
     if (!f || f.userData.fixed) return;
     this.manual = true;
     this.editor.raise(f, way);
+    sfx('turn', f.position);
     this.wake();
   }
 
   put() {
     if (!this.held) return;
+    sfxOf('put', this.held);
     this.held = null;
     if (shot(this.furniture) !== this.before) this.editor.remember(this.before);
     this.done();
@@ -203,12 +207,12 @@ export class Carry {
     f.position.x = x; f.position.z = z; setHeight(f, y); f.rotation.y = yaw; f.visible = shown;
     return f;
   }
-  cancel() { if (this.held) { this.restore(); this.done(); } }
+  cancel() { if (this.held) { sfx('undo', this.restore().position); this.done(); } }
 
   stow() {
     if (this.held) {
       const f = this.restore();
-      if (f.visible) { this.editor.remember(this.before); f.visible = false; }
+      if (f.visible) { this.editor.remember(this.before); f.visible = false; sfx('stow'); }
       this.done();
     } else if (this.target) { this.editor.stow(this.target); this.done(false); }
   }
@@ -226,6 +230,7 @@ export class Carry {
     const f = this.held;
     if (!f) return;
     f.rotation.y = Math.atan2(Math.sin(f.rotation.y + angle), Math.cos(f.rotation.y + angle));
+    sfx('turn', f.position);
     this.wake();
   }
 

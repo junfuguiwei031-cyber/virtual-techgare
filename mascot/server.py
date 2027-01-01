@@ -4,7 +4,7 @@
 動き方は2つ。
 - 既定：招待が必要。招待の合言葉で /join した人にだけ、署名した札を渡す。/log、/say、管理の操作は札が要る。
   秘密はリポジトリの外の設定ファイル（MASCOT_SECRETS、既定 ~/techgare-mascot-private/secrets.json）から読む。
-  使う道（/join /log /say /here /post /board /admin/...）にだけ答え、ページやファイルは配らない。
+  使う道（/join /log /say /chat /here /post /board /admin/...）にだけ答え、ページやファイルは配らない。
 - TRIAL=1：招待なしの試作。このPCの中（Host が 127.0.0.1 / localhost）からだけ使える。
 
 待ち受けはどちらも 127.0.0.1 だけ。ポートは PORT、AIの接続先は AI_URL、話せる時間は OPEN_HOURS で変えられる。
@@ -29,6 +29,8 @@ PER_MINUTE = 5          # 1人（札の番号）が1分に送れる回数
 PER_DAY = 50            # 1人が1日に送れる回数
 ALL_DAY = 500           # 全体で1日に送れる回数
 QUEUE = 5               # 返事を待っている質問の数の上限（全体）
+CHAT_MINUTE, CHAT_DAY, CHAT_ALL_DAY = 10, 300, 3000   # メンバー同士の chat：1人が1分、1人が1日、全体で1日に送れる回数（マスコットへの質問とは別に数える）
+CHAT_KEEP = 200         # 取っておく chat の数
 POLLS = 120             # 1人が1分に問い合わせ（/log）できる回数（ページはふつう40回）
 # /join の決まり。大学の Wi-Fi では多くの人が同じ接続元になるので、正しい合言葉の人を締め出しにくい値にする。
 # 合言葉は推測できない長さ（32バイト）なので、この制限は総当たりよりも、ばらまきや荒らしを抑えるためのもの
@@ -71,6 +73,7 @@ now = time.time         # 時計（試験では差し替える）
 def configure(env=os.environ):
     """環境変数から設定を読む。起動するときと、試験のときに呼ぶ。"""
     global TRIAL, PORT, AI, OPENS, CLOSES, HOURS, SECRETS_PATH, POSTS_PATH, REST_PATH, BOARD_PATH, ORIGINS
+    global CHAT_PATH
     TRIAL = env.get("TRIAL") == "1"
     PORT = int(env.get("PORT", "8092"))
     AI = env.get("AI_URL", "http://127.0.0.1:8091/v1/chat/completions")
@@ -82,6 +85,7 @@ def configure(env=os.environ):
     POSTS_PATH = Path(env.get("MASCOT_POSTS") or SECRETS_PATH.parent / "posts.json")
     REST_PATH = Path(env.get("MASCOT_REST") or SECRETS_PATH.parent / "rest.json")
     BOARD_PATH = Path(env.get("MASCOT_BOARD") or SECRETS_PATH.parent / "board.json")
+    CHAT_PATH = Path(env.get("MASCOT_CHAT") or REST_PATH.parent / "chat.json")   # メンバー同士の chat を止めているか（言葉は入らない）
     # 試すときだけ、ほかの部屋のページ（http://127.0.0.1:N など）も許す。カンマ区切り
     extra = {o.strip() for o in env.get("MASCOT_ORIGINS", "").split(",") if o.strip()}
     for o in extra:
@@ -401,14 +405,14 @@ class Rest:
         except FileNotFoundError: return
         except (OSError, ValueError) as e:
             self.on = self.broken = True
-            return print("rest file unusable, conversation stays paused:", type(e).__name__, flush=True)
+            return print(f"{path.name} unusable, stays paused:", type(e).__name__, flush=True)
         if d is None and not path: return
         good = isinstance(d, dict) and set(d) == {"on", "until", "text"} and isinstance(d["on"], bool) and (d["until"] is None or whole(d["until"])) \
             and isinstance(d["text"], str) and 0 < len(d["text"]) <= REST_MAX
         if good: self.on, self.until, self.text = d["on"], d["until"], d["text"]
         else:
             self.on = self.broken = True
-            print("rest file unusable, conversation stays paused: ValueError", flush=True)
+            print(f"{path.name} unusable, stays paused: ValueError", flush=True)
 
     @property
     def active(self):
@@ -439,11 +443,56 @@ def next_opening():
     return int((day if day > t else day + timedelta(days=1)).timestamp())
 
 
+# ---- メンバー同士の chat ----
+
+def chat_day():
+    """chat の1日。会話を始める時刻（日本時間の OPENS 時）に変わる。"""
+    return (jst() - timedelta(hours=OPENS)).date()
+
+
+class Chat:
+    """メンバー同士の言葉。AIには渡さず、ファイルにもログにも書かない。夜も、AIとの会話を止めている間も使える。
+    番号は Room の発言と共通。ロックは Room のもの（self.lock）を使うので、どれも Room から呼ぶ。"""
+    def __init__(self, rest):
+        self.rest = rest                          # chat を止めているか（AIとの会話の停止とは別のファイル）
+        self.items, self.gone, self.floor, self.day = [], [], 1, chat_day()
+        self.minute, self.daily = Window(CHAT_MINUTE, 60), Daily()
+
+    def sweep(self, next_):
+        """毎朝、会話を始める時刻を過ぎたら、前の日の言葉を全部消す。"""
+        d = chat_day()
+        if d != self.day: self.items, self.gone, self.floor, self.day = [], [], next_, d
+
+    def refuse(self, who):
+        """受け取れないときは (コード, 理由)。受け取るときは、回数を数える。"""
+        if self.rest.active: return 503, "chat は、いま止まっています。"
+        if self.minute.full(who): return 429, "続けて送りすぎです。1分ほど待ってから送ってください。"
+        if not TRIAL and self.daily.get(who) >= CHAT_DAY: return 429, "今日はもうたくさん送りました。また明日送ってください。"
+        if not TRIAL and self.daily.get("*") >= CHAT_ALL_DAY: return 429, "今日は chat がいっぱいになりました。また明日送ってください。"
+        self.minute.add(who)
+        if not TRIAL: self.daily.add(who); self.daily.add("*")
+
+    def add(self, m):
+        self.items = (self.items + [m])[-CHAT_KEEP:]
+        if self.items[0]["id"] > self.floor: self.floor = self.items[0]["id"]; self.gone = [i for i in self.gone if i >= self.floor]
+
+    def drop(self, mid):
+        if not any(m["id"] == mid for m in self.items): return False
+        self.items = [m for m in self.items if m["id"] != mid]
+        self.gone = (self.gone + [mid])[-400:]
+        return True
+
+    def state(self, after, who):
+        return {"on": not self.rest.active, "first": self.floor, "gone": self.gone,
+                "items": [dict(Room.public(m), **({"mine": True} if m["sid"] == who else {})) for m in self.items if m["id"] > after]}
+
+
 # ---- 部屋の会話 ----
 
 class Room:
-    def __init__(self, rest=None):
+    def __init__(self, rest=None, chat_rest=None):
         self.rest = rest or Rest(None)            # 会話を止めているか
+        self.chat = Chat(chat_rest or Rest(None)) # メンバー同士の言葉（AIに渡す self.log には入れない）
         self.log, self.next, self.lock, self.turn = [], 1, threading.Lock(), threading.Lock()
         self.waiting, self.last_reply = 0, 0      # 待っている質問の数、最後に返事を足した時刻
         self.gone = []                            # 消した発言の番号（開いている画面からも消すため）
@@ -477,17 +526,36 @@ class Room:
     def public(m):                                # 画面に返すもの（札の番号は入れない）
         return {k: m[k] for k in ("id", "who", "name", "text", "re", "sec") if k in m}
 
-    def state(self, after):
-        """after より新しい発言と、今の様子（返事を作っているか、AIが動いているか、消された発言）。"""
+    def state(self, after, chat=None, who=None):
+        """after より新しい発言と、今の様子（返事を作っているか、AIが動いているか、消された発言）。
+        chat（受け取った最後の番号）を送ってきたページにだけ、メンバー同士の言葉と、自分の発言の印（mine）を足す。
+        前のページは、知らない種類の発言をマスコットの返事として出してしまうため。"""
         self.sweep()
         awake = is_open()
         paused = self.paused
         ai = ai_alive() if awake and not paused or self.waiting else False   # 夜と停止中は、その前に受けた質問にだけ答える
         with self.lock:
             first = self.log[0]["id"] if self.log else self.next
-            return {"items": [self.public(m) for m in self.log if m["id"] > after], "last": self.next - 1, "first": first,
+            new = {"items": [self.public(m) for m in self.log if m["id"] > after], "last": self.next - 1, "first": first,
                     "gone": [i for i in self.gone if i >= self.floor], "busy": self.waiting > 0, "waiting": self.waiting,
                     "ai": ai, "open": awake, "opens": OPENS, "paused": paused, "notice": self.rest.text if paused else "", "board": BOARD.mark if BOARD else ""}
+            if chat is not None:
+                for m in new["items"]:
+                    if who and self.authors.get(m["id"]) == who: m["mine"] = True
+                self.chat.sweep(self.next)
+                new["chat"] = self.chat.state(chat, who)
+            return new
+
+    def post(self, name, text, who):
+        """メンバー同士の言葉を足す。AIは呼ばない。だめなときは (コード, 理由) を返す。"""
+        with self.lock:
+            self.chat.sweep(self.next)
+            why = (403, "あなたの発言は、いま止められています。") if who in self.blocked else self.chat.refuse(who)
+            if why: return why
+            m = {"id": self.next, "who": "chat", "name": name, "text": text, "sid": who}
+            self.next += 1
+            self.chat.add(m)
+            return m
 
     def add(self, **m):
         with self.lock:
@@ -527,8 +595,9 @@ class Room:
 
     # 管理者の操作
     def delete(self, mid):
-        """1つの発言を、質問とその返事をまとめて消す。AIに渡す会話からも消える。"""
+        """1つの発言を、質問とその返事をまとめて消す。AIに渡す会話からも消える。メンバー同士の言葉は、その1つだけを消す。"""
         with self.lock:
+            if self.chat.drop(mid): return True
             m = next((x for x in self.log if x["id"] == mid), None)
             if not m: return False
             qid = m.get("re", m["id"]) if m["who"] != "human" else m["id"]
@@ -539,6 +608,8 @@ class Room:
 
     def block(self, mid):
         with self.lock:
+            c = next((x for x in self.chat.items if x["id"] == mid), None)
+            if c: self.blocked.add(c["sid"]); return True
             m = next((x for x in self.log if x["id"] == mid), None)
             if m and m["who"] != "human": m = next((x for x in self.log if x["id"] == m.get("re")), None)
             who = self.authors.get(m["id"]) if m else self.authors.get(mid)
@@ -802,7 +873,7 @@ class Server(ThreadingHTTPServer):
         print("request error:", sys.exc_info()[0].__name__, flush=True)
 
 
-ROUTES = {"/join", "/log", "/say", "/here", "/post", "/board", "/admin/delete", "/admin/block", "/admin/pause", "/admin/posts", "/admin/read", "/admin/drop",
+ROUTES = {"/join", "/log", "/say", "/chat", "/admin/chat", "/here", "/post", "/board", "/admin/delete", "/admin/block", "/admin/pause", "/admin/posts", "/admin/read", "/admin/drop",
           "/admin/state", "/admin/board", "/admin/board/save", "/admin/board/drop", "/admin/board/undo"}
 
 
@@ -930,7 +1001,7 @@ class Handler(BaseHTTPRequestHandler):
     def options(self):                            # 部屋のページからの、送る前の問い合わせ
         route = urllib.parse.urlsplit(self.path).path
         if not self.guard(route): return
-        if self.headers.get("Origin") not in self.allowed() or (TRIAL and route != "/say"): return self.reply(403, {})
+        if self.headers.get("Origin") not in self.allowed() or (TRIAL and route not in ("/say", "/chat")): return self.reply(403, {})
         self.watch.cancel()
         self.send_response(204)
         self.cors()
@@ -947,7 +1018,9 @@ class Handler(BaseHTTPRequestHandler):
         if TRIAL:
             if u.path == "/" and not u.query: return self.reply(200, (HERE / "index.html").read_bytes(), "text/html")
             if u.path != "/log": return self.reply(404, {})
-            after = urllib.parse.parse_qs(u.query).get("after")
+            q = urllib.parse.parse_qs(u.query)
+            after, chat, me = q.get("after"), q.get("chat", [""])[0], q.get("me", [""])[0][:40]
+            if after and re.fullmatch(r"\d{1,9}", chat) and re.fullmatch(r"\d{1,9}", after[0]): return self.reply(200, ROOM.state(int(after[0]), int(chat), me))
             if not after: return self.reply(200, [Room.public(m) for m in ROOM.log])   # 全部（試すページ用）
         elif u.path == "/board":                  # 札なし：だれでも見てよい記事だけ
             if BOARD.busy(self.source()): return self.reply(429, {})
@@ -977,10 +1050,12 @@ class Handler(BaseHTTPRequestHandler):
         d = self.body()
         if d is None: return
         if route == "/log":
-            after = d.get("after", 0)
-            if not isinstance(after, int) or isinstance(after, bool) or not 0 <= after < 10**9: return self.reply(400, {})
-            if self.polled(p): self.reply(200, dict(ROOM.state(after), role="admin" if p["r"] == "a" else "member"))
+            after, chat = d.get("after", 0), d.get("chat")
+            for n in (after, 0 if chat is None else chat):
+                if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n < 10**9: return self.reply(400, {})
+            if self.polled(p): self.reply(200, dict(ROOM.state(after, chat, p["i"]), role="admin" if p["r"] == "a" else "member"))
         elif route == "/say": self.say(d, p["i"])
+        elif route == "/chat": self.chat(d, p["i"])
         elif route == "/here":
             tab, spot = d.get("tab"), d.get("s", "")
             if not isinstance(tab, str) or not re.fullmatch(r"[a-z0-9]{10}", tab) or not isinstance(spot, str) or (spot and not SPOT.fullmatch(spot)): return self.reply(400, {})
@@ -1003,6 +1078,11 @@ class Handler(BaseHTTPRequestHandler):
             if not ROOM.rest.set(on, next_opening() if on and till == "morning" else None, text if INVISIBLE.sub("", text) else REST_TEXT if on else None):
                 return self.reply(503, {"error": "保存できなかったので、再開していません。時間をおいて、もう一度押してください。"})
             self.reply(200, self.state())
+        elif route == "/admin/chat":              # メンバー同士の chat の入・切
+            on = d.get("on")
+            if not isinstance(on, bool): return self.reply(400, {})
+            if not ROOM.chat.rest.set(not on): return self.reply(503, {"error": "保存できなかったので、再開していません。時間をおいて、もう一度押してください。"})
+            self.reply(200, self.state())
         else:
             mid = d.get("id")
             if not isinstance(mid, int) or isinstance(mid, bool) or not 0 < mid < 10**9: return self.reply(400, {})
@@ -1014,8 +1094,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def state(self):
         """操作盤に出す、今の様子。AIは、停止中や夜でも、動いているかだけを見る（質問は送らない）。"""
-        r = ROOM.rest
-        return {"paused": r.active, "until": r.until if r.active else None, "text": r.text, "saved": r.saved, "broken": r.broken,
+        r, c = ROOM.rest, ROOM.chat.rest
+        return {"chat": {"on": not c.active, "saved": c.saved, "broken": c.broken},
+                "paused": r.active, "until": r.until if r.active else None, "text": r.text, "saved": r.saved, "broken": r.broken,
                 "ai": ai_alive(), "open": is_open(), "opens": OPENS, "closes": CLOSES, "waiting": ROOM.waiting,
                 "posts": POSTS.ok, "mail": POSTS.mail, "board": BOARD.ok}
 
@@ -1070,6 +1151,14 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(m, tuple): return self.reply(m[0], {"error": m[1]})
         self.reply(200, Room.public(m) if m else {"who": "note", "text": "質問は消されました。"})
 
+    def chat(self, d, who):
+        name, text = d.get("name", ""), d.get("text", "")
+        if not isinstance(name, str) or not isinstance(text, str) or len(name) > 100 or len(text) > 1000: return self.reply(400, {})
+        name, text = tidy_name(name), tidy_text(text)
+        if not INVISIBLE.sub("", text): return self.reply(400, {"error": "言葉を書いてから送ってください。"})
+        m = ROOM.post(name, text, who)
+        self.reply(m[0], {"error": m[1]}) if isinstance(m, tuple) else self.reply(200, Room.public(m))
+
     def suggest(self, d, who):
         text = d.get("text")
         if not isinstance(text, str) or len(text) > 1000: return self.reply(400, {"error": f"提案は{POST_TEXT}字までです。"})
@@ -1086,8 +1175,9 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/clear":
             origin = self.headers.get("Origin")
             if origin and origin.removeprefix("http://") not in self.hosts(): return self.reply(403, {})   # 部屋のページからは消せない
-            with ROOM.turn, ROOM.lock: ROOM.log, ROOM.gone, ROOM.floor = [], [], ROOM.next
+            with ROOM.turn, ROOM.lock: ROOM.log, ROOM.gone, ROOM.floor = [], [], ROOM.next; ROOM.chat.day = None   # chat は、次に読むときに消える
             return self.reply(200, {})
+        if route == "/chat": return self.chat(d, str(d.get("from", ""))[:40] or "same")
         if route != "/say": return self.reply(404, {})
         name, text = tidy_name(str(d.get("name", ""))), tidy_text(str(d.get("text", "")))
         if not text: return self.reply(400, {})
@@ -1107,7 +1197,7 @@ SECRETS = None
 def reset():
     """会話と回数を、最初の状態にする（起動するときと、試験のとき）。"""
     global ROOM, PEOPLE, POSTS, BOARD, JOIN
-    ROOM, PEOPLE = Room(Rest(None if TRIAL else REST_PATH)), People()
+    ROOM, PEOPLE = Room(Rest(None if TRIAL else REST_PATH), Rest(None if TRIAL else CHAT_PATH)), People()
     BOARD = None if TRIAL else Board(BOARD_PATH)
     POSTS = None if TRIAL else PostBox(POSTS_PATH)      # 招待なしの試作では、提案を受け取らない
     JOIN = {"bad_src": Window(*JOIN_BAD_SRC), "bad_all": Window(*JOIN_BAD_ALL),

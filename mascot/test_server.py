@@ -92,7 +92,7 @@ class Base(unittest.TestCase):
         cls.httpd.shutdown(); cls.httpd.server_close(); cls.ai.shutdown(); cls.ai.server_close()
 
     def setUp(self):
-        for name in ("rest.json", "board.json"):
+        for name in ("rest.json", "board.json", "chat.json"):
             for p in PATH.parent.glob(f"*{name}*"): p.unlink()
         CLOCK[0] = NOON
         MOCK.update(delay=0.0, fail=False, health=True, last=None, calls=0, raw=None)
@@ -380,7 +380,7 @@ class TestInput(Base):
         self.assertEqual(c.getresponse().status, 411)
         # 予期しないエラーで、中の情報を返さない
         real = server.ROOM.state
-        server.ROOM.state = lambda after: 1 / 0
+        server.ROOM.state = lambda *a: 1 / 0
         try:
             s, d, _ = self.call("POST", "/log", {"after": 0}, t)
             self.assertEqual(s, 500)
@@ -930,7 +930,7 @@ class Post(Base):
         self.assertEqual((len(items), len({p["id"] for p in items})), (12, 12))
 
 
-ADMIN = [("/admin/state", {}), ("/admin/pause", {"on": True}), ("/admin/pause", {"on": False}), ("/admin/delete", {"id": 1}), ("/admin/block", {"id": 1}),
+ADMIN = [("/admin/state", {}), ("/admin/pause", {"on": True}), ("/admin/pause", {"on": False}), ("/admin/delete", {"id": 1}), ("/admin/block", {"id": 1}), ("/admin/chat", {"on": False}), ("/admin/chat", {"on": True}),
          ("/admin/posts", {}), ("/admin/read", {"id": 1}), ("/admin/drop", {"id": 1}), ("/admin/board", {}), ("/admin/board/save", {}),
          ("/admin/board/drop", {"id": 1}), ("/admin/board/undo", {})]
 
@@ -1058,6 +1058,136 @@ class Panel(Base):
         finally: os.replace = real
         self.assertTrue(self.state()["paused"])
         self.assertEqual([p.name for p in PATH.parent.glob(".rest*")], [])
+
+
+class ChatTest(Base):
+    """メンバー同士の chat。AIは呼ばれず、前のページには渡らない。"""
+    def setUp(self):
+        super().setUp()
+        self.a, self.m, self.n = self.join(self.sec["admin"]), self.join(), self.join()
+
+    def chat(self, token, text="やあ", name="たろう"): return self.call("POST", "/chat", {"name": name, "text": text}, token)
+    def look(self, token, after=0, chat=0):
+        s, d, _ = self.call("POST", "/log", {"after": after, "chat": chat}, token)
+        self.assertEqual(s, 200, d)
+        return d
+
+    def switch(self, on, token=None): return self.call("POST", "/admin/chat", {"on": on}, token or self.a)
+
+    def test_reaches_members_not_ai(self):
+        s, d, _ = self.chat(self.m, "ないしょの相談", "はな")
+        self.assertEqual((s, d), (200, {"id": 1, "who": "chat", "name": "はな", "text": "ないしょの相談"}))
+        mine, other = self.look(self.m), self.look(self.n)
+        self.assertEqual(mine["chat"], {"on": True, "first": 1, "gone": [], "items": [dict(d, mine=True)]})
+        self.assertEqual(other["chat"]["items"], [d])                # 相手には、だれの札かを返さない
+        self.assertEqual((mine["items"], mine["busy"], MOCK["calls"]), ([], False, 0))
+        self.say(self.n, "こんにちは", "じろう")
+        self.assertNotIn("ないしょ", json.dumps(MOCK["last"], ensure_ascii=False))   # AIに渡す会話に入らない
+        self.assertNotIn("はな", json.dumps(MOCK["last"], ensure_ascii=False))
+        d = self.look(self.n, chat=1)
+        self.assertEqual(d["chat"]["items"], [])                     # 受け取った分は、もう返さない
+        self.assertEqual([m.get("mine") for m in d["items"]], [True, None])
+        self.assertEqual([m.get("mine") for m in self.look(self.m)["items"]], [None, None])
+        self.assertNotIn("sid", json.dumps(self.look(self.a)))
+
+    def test_old_page(self):
+        self.chat(self.m, "新しい言葉"); self.say(self.m, "質問")
+        d = self.log(self.n)
+        self.assertNotIn("chat", d)
+        self.assertNotIn("新しい言葉", json.dumps(d, ensure_ascii=False))
+        self.assertEqual([m["who"] for m in d["items"]], ["human", "ai"])
+        self.assertTrue(all("mine" not in m for m in self.log(self.m)["items"]))
+        self.assertEqual(d["last"], 3)
+
+    def test_needs_pass(self):
+        for token in (None, "v1.x.y"):
+            self.assertEqual(self.chat(token)[0], 401)
+            self.assertEqual(self.call("POST", "/log", {"after": 0, "chat": 0}, token)[0], 401)
+        self.assertEqual(self.call("POST", "/chat", {"text": "a"}, self.m, {"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.look(self.a)["chat"]["items"], [])
+
+    def test_bad_input(self):
+        for body in ({"text": 1}, {"text": "a", "name": 1}, {"text": "a" * 1001}, {"text": ""}, {"text": " \u3000\u200b"}, {}):
+            self.assertEqual(self.call("POST", "/chat", body, self.m)[0], 400, body)
+        for n in ("0", -1, True, 1.5, 10**9): self.assertEqual(self.call("POST", "/log", {"after": 0, "chat": n}, self.m)[0], 400, n)
+        d = self.chat(self.m, "<b>太字</b>\n【改行】" + "あ" * 300, "マスコット")[1]
+        self.assertEqual((d["name"], len(d["text"]), d["text"][:12]), ("ゲスト", 200, "<b>太字</b> 改行"))
+
+    def test_night_and_pause(self):
+        self.call("POST", "/admin/pause", {"on": True}, self.a)
+        self.assertEqual((self.chat(self.m, "停止中")[0], self.say(self.m)[0]), (200, 503))
+        self.call("POST", "/admin/pause", {"on": False}, self.a)
+        self.say(self.m, "昼の質問")
+        CLOCK[0] = at(23, 30)
+        self.assertEqual((self.chat(self.m, "夜")[0], self.say(self.m)[0]), (200, 503))
+        d = self.look(self.n)
+        self.assertEqual((d["items"], [m["text"] for m in d["chat"]["items"]]), ([], ["停止中", "夜"]))   # マスコットの会話だけが、夜に消える
+        CLOCK[0] = at(6, 59, 59, day=26); self.assertEqual(len(self.look(self.n)["chat"]["items"]), 2)
+        CLOCK[0] = at(7, day=26); d = self.look(self.n)
+        self.assertEqual((d["chat"]["items"], d["chat"]["first"]), ([], d["last"] + 1))   # 開いている画面からも消える
+        self.chat(self.m, "朝"); self.assertEqual([m["text"] for m in self.look(self.n)["chat"]["items"]], ["朝"])
+
+    def test_switch(self):
+        self.chat(self.m, "前の言葉")
+        s, d, _ = self.switch(False)
+        self.assertEqual((s, d["chat"], d["paused"]), (200, {"on": False, "saved": True, "broken": False}, False))
+        self.assertEqual(self.say(self.m)[0], 200)                   # マスコットとは話せる
+        for _ in range(2):
+            s, d, _ = self.chat(self.m); self.assertEqual(s, 503); self.assertIn("止まって", d["error"])
+            self.assertFalse(self.look(self.m)["chat"]["on"])
+            server.reset()                                           # 動かし直しても続く
+        self.assertNotIn("前の言葉", (PATH.parent / "chat.json").read_text(encoding="utf-8"))
+        self.assertTrue(self.switch(True)[1]["chat"]["on"]); server.reset()
+        self.assertEqual(self.chat(self.m)[0], 200)
+        write_json(PATH.parent / "chat.json", "{broken"); server.reset()   # 読めないときは、止めた側に倒す
+        self.assertEqual(self.chat(self.m)[0], 503); self.assertFalse(self.log(self.m)["paused"])
+        for bad in (None, 1, "on"): self.assertEqual(self.switch(bad)[0], 400)
+
+    def test_delete_and_block(self):
+        one, two = (self.chat(self.m, t)[1]["id"] for t in ("一つ目", "二つ目"))
+        self.assertEqual(self.call("POST", "/admin/delete", {"id": one}, self.a)[0], 200)
+        d = self.look(self.n)["chat"]
+        self.assertEqual((d["gone"], [m["id"] for m in d["items"]]), ([one], [two]))
+        self.assertEqual(self.call("POST", "/admin/delete", {"id": one}, self.a)[0], 404)
+        self.assertEqual(self.call("POST", "/admin/block", {"id": two}, self.a)[0], 200)
+        self.assertEqual((self.chat(self.m)[0], self.say(self.m)[0], self.chat(self.n)[0]), (403, 403, 200))
+
+    def test_limits(self):
+        for _ in range(server.PER_MINUTE): self.say(self.m)
+        self.assertEqual(self.say(self.m)[0], 429)
+        for _ in range(10): self.assertEqual(self.chat(self.m)[0], 200)   # 質問とは別に数える
+        self.assertEqual((self.chat(self.m)[0], self.chat(self.n)[0]), (429, 200))
+        CLOCK[0] += 61; self.assertEqual(self.chat(self.m)[0], 200)
+        daily = server.ROOM.chat.daily
+        who = next(k for k, n in daily.counts.items() if n == 11)
+        daily.counts[who] = 300; self.assertEqual((self.chat(self.m)[0], self.chat(self.n)[0]), (429, 200))
+        daily.counts["*"] = 3000; self.assertEqual(self.chat(self.n)[0], 429)
+
+    def test_keeps_200_and_mascot_log(self):
+        self.say(self.m, "質問")
+        for i in range(250): server.ROOM.chat.minute.hits.clear(); self.assertEqual(self.chat(self.m, str(i))[0], 200)
+        d = self.look(self.n)
+        self.assertEqual((len(d["chat"]["items"]), d["chat"]["items"][0]["text"], d["chat"]["first"]), (200, "50", d["chat"]["items"][0]["id"]))
+        self.assertEqual(len(d["items"]), 2)                         # chat が増えても、マスコットの会話は押し出されない
+
+    def test_trial(self):
+        """招待なしの試作でも、2つのページで話せる。"""
+        with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+        env = dict(os.environ, TRIAL="1", PORT=str(port), OPEN_HOURS="always", PYTHONDONTWRITEBYTECODE="1", AI_URL=server.AI)
+        p = subprocess.Popen([sys.executable, str(HERE / "server.py")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        def call(method, path, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            c.request(method, path, json.dumps(body) if body else None, {"Content-Type": "application/json"} if body else {})
+            r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+            return r.status, d
+        try:
+            for _ in range(50):
+                try: call("GET", "/log?after=0"); break
+                except OSError: time.sleep(0.1)
+            self.assertEqual(call("POST", "/chat", {"name": "a", "text": "やあ", "from": "x1"})[0], 200)
+            self.assertNotIn("chat", call("GET", "/log?after=0")[1])
+            self.assertEqual([call("GET", f"/log?after=0&chat=0&me={me}")[1]["chat"]["items"][0].get("mine") for me in ("x1", "x2")], [True, None])
+        finally: p.kill(); p.wait()
 
 
 class BoardTest(Base):

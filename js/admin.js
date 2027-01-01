@@ -130,23 +130,30 @@ const chat = {
     };
     const stop = button('会話を止める', b => { if (text.over) { admin.say(`案内文は${REST_MAX}字までです。`, true); return; } admin.confirm(b, 'もう一度押すと止めます', () => act({ on: true, till: till.value, text: words.value.trim() }, 'AIとの会話を止めました。')); });
     const start = button('会話を再開する', b => admin.confirm(b, 'もう一度押すと再開します', () => act({ on: false }, 'AIとの会話を再開しました。')), 'adm-main');
+    // メンバー同士の chat の入・切。前のサーバーでは出さない
+    const lineNow = el('p', { className: 'adm-soft' });
+    const turn = async on => { const d = await admin.ask('/admin/chat', { on }); if (!d) return; admin.take(d); admin.say(on ? 'メンバー同士の chat を再開しました。' : d.chat.saved ? 'メンバー同士の chat を止めました。' : '止めましたが、保存できませんでした。もう一度止めてください。', !on && !d.chat.saved); admin.changed(); };
+    const lineStop = button('chat を止める', b => admin.confirm(b, 'もう一度押すと止めます', () => turn(false)));
+    const lineStart = button('chat を再開する', b => admin.confirm(b, 'もう一度押すと再開します', () => turn(true)), 'adm-main');
+    const line = el('div', { hidden: true }, el('h3', { textContent: 'メンバー同士の chat' }), lineNow, el('div', { className: 'adm-row' }, lineStart, lineStop));
     const row = m => {
+      const among = m.who === 'chat';
       const acts = el('div', { className: 'adm-row' }), change = (path, done) => async () => { if (await admin.ask(path, { id: m.id }, 'その発言は、もうありません。')) { admin.say(done); admin.changed(); } talk(); };
-      acts.append(button('消す', b => admin.confirm(b, 'もう一度押すと、質問と返事を消します', change('/admin/delete', '質問と返事を消しました。'))));
-      if (m.who === 'human') acts.append(button('この人を止める', b => admin.confirm(b, 'もう一度押すと、この人を止めます', change('/admin/block', `${m.name}さんの発言を止めました。`))));
-      return el('li', { className: m.who }, el('small', { textContent: m.who === 'ai' ? 'マスコット' : m.who === 'note' ? 'お知らせ' : `${m.name}さん` }), el('span', { textContent: m.text }), acts);
+      acts.append(button('消す', b => admin.confirm(b, among ? 'もう一度押すと、この言葉を消します' : 'もう一度押すと、質問と返事を消します', change('/admin/delete', among ? '言葉を消しました。' : '質問と返事を消しました。'))));
+      if (among || m.who === 'human') acts.append(button('この人を止める', b => admin.confirm(b, 'もう一度押すと、この人を止めます', change('/admin/block', `${m.name}さんの発言を止めました。`))));
+      return el('li', { className: m.who }, el('small', { textContent: m.who === 'ai' ? 'マスコット' : m.who === 'note' ? 'お知らせ' : `${m.name}さん${among ? '（みんなへ）' : ''}` }), el('span', { textContent: m.text }), acts);
     };
     // 押しかけのボタンが消えないよう、増えた発言だけを足し、なくなった発言だけを外す
     const talk = async () => {
-      const d = await admin.ask('/log', { after: 0 }, '', true);
+      const d = await admin.ask('/log', { after: 0, chat: 0 }, '', true);
       if (!d) return;
-      const live = new Set(d.items.map(m => m.id));
+      const all = [...d.items, ...(d.chat?.items || [])].sort((a, b) => a.id - b.id), live = new Set(all.map(m => m.id));
       for (const [id, li] of rows) if (!live.has(id)) { li.remove(); rows.delete(id); }
-      for (const m of d.items) if (!rows.has(m.id)) { const li = row(m); rows.set(m.id, li); list.prepend(li); }   // 新しい順
+      for (const m of all) if (!rows.has(m.id)) { const li = row(m); rows.set(m.id, li); list.prepend(li); }   // 新しい順
     };
     const box = el('div', {}, now, ai, el('h3', { textContent: '会話を止める' }), till.group, text.box, el('div', { className: 'adm-row' }, start, stop),
-      el('p', { className: 'adm-soft', textContent: '止めている間も、歩くこと、アバター、広場、提案ポスト、この操作盤は使えます。' }),
-      el('h3', { textContent: 'いまの会話' }), list);
+      el('p', { className: 'adm-soft', textContent: '止めている間も、歩くこと、アバター、メンバー同士の chat、広場、提案ポスト、この操作盤は使えます。' }),
+      line, el('h3', { textContent: 'いまの会話' }), list);
     ai.style.marginTop = '8px'; box.querySelector('.adm-row+p').style.marginTop = '10px';
     return {
       box, open: talk, tick: talk,
@@ -158,6 +165,11 @@ const chat = {
         more.textContent = paused ? `${d.until ? `${when(d.until)}に、自動で再開します。` : '再開するまで続きます。'}案内文：${d.text}` : hours;
         warn.textContent = d.broken ? '停止の記録を読めなかったので、念のため止めています。再開するか、止め直してください。' : !d.saved ? '停止を保存できていません。もう一度止めてください。' : '';
         warn.style.color = '#98241a';
+        line.hidden = !d.chat;
+        if (d.chat) {
+          lineNow.textContent = d.chat.broken ? '記録を読めなかったので、念のため止めています。' : d.chat.on ? '夜も、AIとの会話を止めている間も使えます。言葉は毎朝消えます。' : '止めています。再開するまで、だれも送れません。';
+          lineStart.hidden = d.chat.on; lineStop.hidden = !d.chat.on;
+        }
         ai.textContent = `AI本体：${d.ai ? '動いています' : '動いていません'}（ここからは止められません）`;
         start.hidden = !paused;
         if (!stop.classList.contains('arm')) stop.textContent = paused ? 'この内容で止め直す' : '会話を止める';

@@ -135,9 +135,11 @@ summary span{flex:1}summary small{color:var(--soft);font-size:14px;font-weight:4
 #board-aim.on{width:22px;height:22px;margin:-11px;background:rgba(127,235,255,.35);border:3px solid #7febff}
 .inside:not(.editing) #board-aim{visibility:visible}
 /* ゲートの移動演出と、広場にいる間のUI制御 */
-#warp{position:fixed;inset:0;z-index:90;pointer-events:none;opacity:0;overflow:hidden;background:radial-gradient(circle at 50% 50%,#fff 0%,#6df6ff 28%,#9d4dff 64%,#190a3b 100%)}
-#warp::before{content:"";position:absolute;inset:-40%;background:repeating-conic-gradient(from 0deg,rgba(110,248,255,.42) 0deg 10deg,rgba(190,92,255,.35) 10deg 22deg,transparent 22deg 36deg);transform:scale(calc(.85 + var(--p,0) * .5)) rotate(calc(var(--p,0) * 110deg))}
-@media (prefers-reduced-motion:reduce){#warp{background:radial-gradient(circle at 50% 50%,#7df5ff 0%,#7a46d9 70%,#1b103a 100%)}#warp::before{display:none}}
+#warp{position:fixed;inset:0;z-index:90;pointer-events:none;opacity:0;overflow:hidden;--soft:28vmax;background:radial-gradient(circle at var(--x,50%) var(--y,50%),#f6fdff 0%,#d3f4ff 26%,#8fd3f5 58%,#6a6fd8 100%);-webkit-mask:radial-gradient(circle at var(--x,50%) var(--y,50%),#000 calc(var(--r,0vmax) - var(--soft)),transparent var(--r,0vmax));mask:radial-gradient(circle at var(--x,50%) var(--y,50%),#000 calc(var(--r,0vmax) - var(--soft)),transparent var(--r,0vmax))}
+#warp.open{-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent calc(var(--r,0vmax) - var(--soft)),#000 var(--r,0vmax));mask-image:radial-gradient(circle at 50% 50%,transparent calc(var(--r,0vmax) - var(--soft)),#000 var(--r,0vmax))}
+#warp.calm{-webkit-mask:none;mask:none}#warp.calm i{display:none}
+/* 手前へ通りすぎる光の枠。ゲートの口と同じ形 */
+#warp i{position:absolute;left:var(--x,50%);top:var(--y,50%);width:88vmin;height:128vmin;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 150' preserveAspectRatio='none' fill='none'%3E%3Cpath d='M6 149V46L32 8H68L94 46V149' stroke='%238a5cf0' stroke-width='5'/%3E%3Cpath d='M13 149V49L36 15H64L87 49V149' stroke='%23ffffff' stroke-width='3'/%3E%3C/svg%3E") center/100% 100%;opacity:0;will-change:transform}
 .in-arcade #modes{visibility:hidden!important}
 .in-arcade #edit{display:none!important}
 /* スマホで歩くとき、作品のボタンと身ぶりのボタンが重ならないようにする */
